@@ -1,4 +1,5 @@
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -97,3 +98,69 @@ exports.notifyAssignedDelivery = onDocumentUpdated("orders/{orderId}", async (ev
     android: { priority: "high" }
   });
 });
+
+
+// Remove mensagens somente depois de 30 dias distintos em que o entregador
+// abriu o aplicativo enquanto havia uma entrega em andamento.
+function saoPauloDay(date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return values.year + "-" + values.month + "-" + values.day;
+}
+
+exports.cleanupSupportChatAfter30DeliveryDays = onSchedule(
+  { schedule: "20 3 * * *", timeZone: "America/Sao_Paulo", region: "southamerica-east1" },
+  async () => {
+    const db = getFirestore();
+    const chats = await db.collection("support_chats").get();
+    const today = saoPauloDay(new Date());
+
+    for (const chat of chats.docs) {
+      const usage = await db.collection("delivery_usage_days")
+        .doc(chat.id).collection("days")
+        .where("day", ">=", "0000-01-01")
+        .where("day", "<=", today)
+        .get();
+      const activeDays = usage.docs.map((doc) => doc.get("day")).filter(Boolean).sort();
+      if (!activeDays.length) continue;
+
+      const messages = await chat.ref.collection("messages").get();
+      const expired = [];
+      for (const message of messages.docs) {
+        const createdAt = message.get("createdAt");
+        if (!createdAt || typeof createdAt.toDate !== "function") continue;
+        const createdDay = saoPauloDay(createdAt.toDate());
+        const elapsedDeliveryDays = activeDays.filter((day) => day >= createdDay).length;
+        if (elapsedDeliveryDays >= 30) expired.push(message);
+      }
+      if (!expired.length) continue;
+
+      for (let offset = 0; offset < expired.length; offset += 450) {
+        const batch = db.batch();
+        expired.slice(offset, offset + 450).forEach((message) => batch.delete(message.ref));
+        await batch.commit();
+      }
+
+      const remaining = await chat.ref.collection("messages").orderBy("createdAt", "desc").limit(1).get();
+      if (remaining.empty) {
+        await chat.ref.set({
+          lastMessage: "",
+          lastMessageAt: null,
+          updatedAt: new Date()
+        }, { merge: true });
+      } else {
+        const latest = remaining.docs[0];
+        await chat.ref.set({
+          lastMessage: latest.get("body") || "",
+          lastMessageAt: latest.get("createdAt") || null,
+          updatedAt: new Date()
+        }, { merge: true });
+      }
+    }
+  }
+);
