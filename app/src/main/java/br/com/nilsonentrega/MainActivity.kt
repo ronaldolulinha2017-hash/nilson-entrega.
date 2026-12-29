@@ -398,7 +398,7 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                    colors = CardDefaults.cardColors(containerColor = CardSurface)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -417,7 +417,7 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
                             )
                             Text(
                                 if (driver.active) "GPS ATIVO" else "GPS INATIVO",
-                                color = if (driver.active) Color(0xFF188653) else Muted,
+                                color = if (driver.active) (if (darkMode) Color(0xFF63D99B) else Color(0xFF188653)) else Muted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -572,7 +572,7 @@ private fun DriversLiveMap(
                     modifier = Modifier.align(Alignment.Center)
                         .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    color = Navy,
+                    color = Color(0xFF09265F),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -583,7 +583,7 @@ private fun DriversLiveMap(
                         .padding(8.dp)
                         .background(Color.White.copy(alpha = 0.94f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 7.dp),
-                    color = Navy,
+                    color = Color(0xFF09265F),
                     fontSize = 11.sp
                 )
             }
@@ -631,7 +631,7 @@ private fun SummaryCard(title: String, value: String, detail: String, modifier: 
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(title, color = Muted, fontSize = 12.sp)
@@ -656,7 +656,7 @@ private fun DriverStatus(name: String, status: String) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         shape = RoundedCornerShape(13.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(13.dp),
@@ -732,7 +732,7 @@ private fun TeamScreen(onBack: () -> Unit) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                colors = CardDefaults.cardColors(containerColor = CardSurface)
             ) {
                 Column(Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -840,7 +840,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
             Button(onClick = { refresh() }) { Text("Atualizar") }
         }
         orders.forEach { order ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold)
                     Text("${order.address} · ${order.neighborhood}", color = Muted, fontSize = 12.sp)
@@ -1067,7 +1067,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar entregas") }
         Text(message, color = Muted, fontSize = 12.sp)
         orders.forEach { order ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Muted, fontSize = 12.sp)
