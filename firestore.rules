@@ -23,6 +23,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /device_tokens/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 20;
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
     match /driver_locations/{userId} {
       allow read: if isActiveAdmin() || (signedIn() && request.auth.uid == userId);
       allow create, update: if signedIn()
