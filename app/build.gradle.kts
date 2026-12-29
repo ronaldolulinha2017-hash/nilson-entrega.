@@ -15,8 +15,8 @@ android {
         applicationId = "br.com.nilsonentrega"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.8.5"
+        versionCode = 27
+        versionName = "1.8.6"
     }
 
     compileOptions {
@@ -61,6 +61,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-messaging")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
