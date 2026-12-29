@@ -639,20 +639,29 @@ private fun DriversLiveMap(
         if (currentMap != null && styleReady) {
             currentMap.clear()
             val nowMillis = System.currentTimeMillis()
-            val valid = drivers.filter {
+            // Mantém a última posição conhecida visível mesmo quando o aparelho parou
+            // de enviar atualizações. O painel identifica claramente quando ela está antiga.
+            val withCoordinates = drivers.filter {
                 it.latitude != null && it.longitude != null &&
-                    it.updatedAtMillis != null && nowMillis - it.updatedAtMillis <= 45_000L &&
-                    (it.accuracy == null || it.accuracy <= 120.0)
+                    it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
             }
-            valid.forEach { driver ->
+            withCoordinates.forEach { driver ->
+                val ageMillis = driver.updatedAtMillis?.let { (nowMillis - it).coerceAtLeast(0L) }
+                val fresh = ageMillis != null && ageMillis <= 45_000L &&
+                    (driver.accuracy == null || driver.accuracy <= 120.0)
+                val ageText = when {
+                    ageMillis == null -> "horário desconhecido"
+                    ageMillis < 60_000L -> "atualizado há ${ageMillis / 1000}s"
+                    else -> "última posição há ${ageMillis / 60_000L} min"
+                }
                 val point = LatLng(driver.latitude!!, driver.longitude!!)
                 currentMap.addMarker(
                     MarkerOptions()
                         .position(point)
                         .icon(courierIcon)
-                        .title(driver.name)
+                        .title(driver.name + if (fresh) "" else " · posição antiga")
                         .snippet(
-                            "GPS ${if (driver.active) "ativo" else "inativo"}" +
+                            "${if (fresh && driver.active) "GPS ao vivo" else "Última posição conhecida"} · $ageText" +
                                 (driver.accuracy?.let { " · precisão ±${it.toInt()} m" } ?: "")
                         )
                 )
@@ -666,17 +675,15 @@ private fun DriversLiveMap(
     LaunchedEffect(map, styleReady, selectedDriverUid, selectedPosition, drivers.size) {
         val currentMap = map
         if (currentMap != null && styleReady) {
-            val nowMillis = System.currentTimeMillis()
-            val valid = drivers.filter {
+            val withCoordinates = drivers.filter {
                 it.latitude != null && it.longitude != null &&
-                    it.updatedAtMillis != null && nowMillis - it.updatedAtMillis <= 45_000L &&
-                    (it.accuracy == null || it.accuracy <= 120.0)
+                    it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
             }
-            if (valid.isNotEmpty()) {
-                val selected = valid.firstOrNull { it.uid == selectedDriverUid }
-                val centerLat = selected?.latitude ?: valid.mapNotNull { it.latitude }.average()
-                val centerLon = selected?.longitude ?: valid.mapNotNull { it.longitude }.average()
-                val zoom = if (selected != null) 18.5 else if (valid.size == 1) 17.5 else 13.0
+            if (withCoordinates.isNotEmpty()) {
+                val selected = withCoordinates.firstOrNull { it.uid == selectedDriverUid }
+                val centerLat = selected?.latitude ?: withCoordinates.mapNotNull { it.latitude }.average()
+                val centerLon = selected?.longitude ?: withCoordinates.mapNotNull { it.longitude }.average()
+                val zoom = if (selected != null) 18.5 else if (withCoordinates.size == 1) 17.5 else 13.0
                 currentMap.animateCamera(
                     CameraUpdateFactory.newLatLngZoom(LatLng(centerLat, centerLon), zoom)
                 )
