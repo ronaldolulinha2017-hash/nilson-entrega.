@@ -914,6 +914,25 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var addressSearchLoading by remember { mutableStateOf(false) }
     var addressWasSelected by remember { mutableStateOf(false) }
     var products by remember { mutableStateOf("") }
+    val catalogItems = remember {
+        listOf(
+            Triple("💧", "Galão de água 20 litros", "Água sem gás · tampa azul"),
+            Triple("🧴", "Água 1,5 litro com gás", "Garrafa sem marca · tampa vermelha"),
+            Triple("🧴", "Água 1,5 litro sem gás", "Garrafa sem marca · tampa azul"),
+            Triple("🧃", "Fardo de água 500 ml com gás", "12 unidades · tampa vermelha"),
+            Triple("🧃", "Fardo de água 500 ml sem gás", "12 unidades · tampa azul"),
+            Triple("🔌", "Bombinha elétrica para galão", "Compatível com galões de 10 e 20 litros"),
+            Triple("🚰", "Bombinha manual para galão", "Compatível com galões de 10 e 20 litros"),
+            Triple("🔥", "Gás com troca", "Botijão com devolução do vazio"),
+            Triple("🔥", "Gás sem troca", "Botijão sem devolução do vazio"),
+            Triple("🪵", "Carvão", "Saco de carvão"),
+            Triple("🧊", "Gelo", "Saco de gelo"),
+            Triple("⚙️", "Registro de gás", "Acessório para botijão"),
+            Triple("〰️", "Mangueira de gás", "Mangueira para gás"),
+            Triple("🔩", "Abraçadeiras", "Acessório para mangueira")
+        )
+    }
+    val catalogQuantities = remember { mutableStateMapOf<String, Int>() }
     var total by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf("Dinheiro") }
     var notes by remember { mutableStateOf("") }
@@ -1010,7 +1029,53 @@ private fun OrdersScreen(onBack: () -> Unit) {
             }
         }
         OutlinedTextField(neighborhood, { neighborhood = it }, Modifier.fillMaxWidth(), label = { Text("Bairro") }, singleLine = true)
-        OutlinedTextField(products, { products = it }, Modifier.fillMaxWidth(), label = { Text("Produtos e quantidades") }, minLines = 2)
+        Text("CATÁLOGO DE PRODUTOS", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Escolha os itens e as quantidades para esta entrega.", color = Muted, fontSize = 12.sp)
+        catalogItems.forEach { item ->
+            val key = item.second
+            val quantity = catalogQuantities[key] ?: 0
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                shape = RoundedCornerShape(13.dp),
+                colors = CardDefaults.cardColors(containerColor = CardSurface)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(item.first, fontSize = 29.sp, modifier = Modifier.padding(end = 10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.second, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(item.third, color = Muted, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = {
+                        catalogQuantities[key] = (quantity - 1).coerceAtLeast(0)
+                    }, enabled = quantity > 0) { Text("−") }
+                    Text(quantity.toString(), color = Navy, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = {
+                        catalogQuantities[key] = quantity + 1
+                    }) { Text("+") }
+                }
+            }
+        }
+        Button(
+            onClick = {
+                val selected = catalogItems.mapNotNull { item ->
+                    val quantity = catalogQuantities[item.second] ?: 0
+                    if (quantity > 0) "${quantity}x ${item.second}" else null
+                }
+                if (selected.isEmpty()) {
+                    message = "Escolha pelo menos um produto no catálogo."
+                } else {
+                    products = (listOf(products.trim().takeIf { it.isNotBlank() }) + selected)
+                        .filterNotNull().joinToString("\\n")
+                    catalogQuantities.clear()
+                    message = "Produtos adicionados ao pedido."
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Adicionar produtos selecionados") }
+        OutlinedTextField(products, { products = it }, Modifier.fillMaxWidth(), label = { Text("Resumo dos produtos do pedido") }, minLines = 2)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Valor total (ex.: 35,00)") }, singleLine = true)
         OutlinedTextField(payment, { payment = it }, Modifier.fillMaxWidth(), label = { Text("Forma de pagamento") }, singleLine = true)
         OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Observações (opcional)") }, minLines = 2)
