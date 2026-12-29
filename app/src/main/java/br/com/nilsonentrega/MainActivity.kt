@@ -1287,7 +1287,8 @@ private fun OrdersScreen(onBack: () -> Unit) {
                                     }
                                 }
                             }
-                        }else if (order.status == "aguardando_aceite") {
+                        }
+                    } else if (order.status == "aguardando_aceite") {
                         Text("Entregador: pedido enviado para aceite.", color = Blue, fontSize = 11.sp)
                     }
                 }
