@@ -1329,27 +1329,29 @@ private fun OrdersScreen(onBack: () -> Unit) {
                         if (order.driverHidden) {
                             Text("Esta entrega está oculta na tela do entregador.", color = Muted, fontSize = 11.sp)
                         }
-                        Button(
-                            onClick = {
-                                if (order.driverHidden) {
-                                    loading = true
-                                    repository.setDriverOrderVisibility(order.id, true) { result ->
-                                        loading = false
-                                        result.onSuccess {
-                                            message = "Entrega restaurada na tela de ${order.assignedDriverName}."
-                                            refresh()
-                                        }.onFailure { error ->
-                                            message = error.localizedMessage ?: "Não foi possível restaurar a entrega."
+                        if (order.status !in listOf("concluida", "cancelada", "recusada")) {
+                            Button(
+                                onClick = {
+                                    if (order.driverHidden) {
+                                        loading = true
+                                        repository.setDriverOrderVisibility(order.id, true) { result ->
+                                            loading = false
+                                            result.onSuccess {
+                                                message = "Entrega restaurada na tela de ${order.assignedDriverName}."
+                                                refresh()
+                                            }.onFailure { error ->
+                                                message = error.localizedMessage ?: "Não foi possível restaurar a entrega."
+                                            }
                                         }
+                                    } else {
+                                        driverVisibilityConfirmation = order
                                     }
-                                } else {
-                                    driverVisibilityConfirmation = order
-                                }
-                            },
-                            enabled = !loading,
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                        ) {
-                            Text(if (order.driverHidden) "Mostrar novamente ao entregador" else "Retirar da tela do entregador")
+                                },
+                                enabled = !loading,
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            ) {
+                                Text(if (order.driverHidden) "Mostrar novamente ao entregador" else "Retirar da tela do entregador")
+                            }
                         }
                     }
                     if (order.assignedDriverName.isNotBlank() && order.status !in listOf("concluida", "cancelada", "recusada")) {
