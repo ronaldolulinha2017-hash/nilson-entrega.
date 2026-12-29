@@ -637,7 +637,12 @@ private fun DriversLiveMap(
         val currentMap = map
         if (currentMap != null && styleReady) {
             currentMap.clear()
-            val valid = drivers.filter { it.latitude != null && it.longitude != null }
+            val nowMillis = System.currentTimeMillis()
+            val valid = drivers.filter {
+                it.latitude != null && it.longitude != null &&
+                    it.updatedAtMillis != null && nowMillis - it.updatedAtMillis <= 45_000L &&
+                    (it.accuracy == null || it.accuracy <= 120.0)
+            }
             valid.forEach { driver ->
                 val point = LatLng(driver.latitude!!, driver.longitude!!)
                 currentMap.addMarker(
@@ -645,26 +650,32 @@ private fun DriversLiveMap(
                         .position(point)
                         .icon(courierIcon)
                         .title(driver.name)
-                        .snippet(if (driver.active) "GPS ativo" else "GPS inativo")
+                        .snippet(
+                            "GPS ${if (driver.active) "ativo" else "inativo"}" +
+                                (driver.accuracy?.let { " · precisão ±${it.toInt()} m" } ?: "")
+                        )
                 )
             }
         }
     }
 
-    LaunchedEffect(
-        map,
-        styleReady,
-        selectedDriverUid,
-        drivers.map { it.uid to (it.latitude != null && it.longitude != null) }
-    ) {
+    val selectedPosition = drivers.firstOrNull { it.uid == selectedDriverUid }?.let {
+        if (it.latitude != null && it.longitude != null) it.latitude to it.longitude else null
+    }
+    LaunchedEffect(map, styleReady, selectedDriverUid, selectedPosition, drivers.size) {
         val currentMap = map
         if (currentMap != null && styleReady) {
-            val valid = drivers.filter { it.latitude != null && it.longitude != null }
+            val nowMillis = System.currentTimeMillis()
+            val valid = drivers.filter {
+                it.latitude != null && it.longitude != null &&
+                    it.updatedAtMillis != null && nowMillis - it.updatedAtMillis <= 45_000L &&
+                    (it.accuracy == null || it.accuracy <= 120.0)
+            }
             if (valid.isNotEmpty()) {
                 val selected = valid.firstOrNull { it.uid == selectedDriverUid }
                 val centerLat = selected?.latitude ?: valid.mapNotNull { it.latitude }.average()
                 val centerLon = selected?.longitude ?: valid.mapNotNull { it.longitude }.average()
-                val zoom = if (selected != null || valid.size == 1) 17.0 else 13.0
+                val zoom = if (selected != null) 18.5 else if (valid.size == 1) 17.5 else 13.0
                 currentMap.animateCamera(
                     CameraUpdateFactory.newLatLngZoom(LatLng(centerLat, centerLon), zoom)
                 )
@@ -1081,6 +1092,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf("Carregando pedidos...") }
     var loading by remember { mutableStateOf(false) }
     var deleteConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
+    var driverVisibilityConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
 
     fun refresh() {
         message = "Atualizando pedidos..."
@@ -1311,7 +1323,34 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     Text(order.products, color = Navy, fontSize = 13.sp)
                     Text("R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
-                    if (order.assignedDriverName.isNotBlank()) Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
+                    if (order.assignedDriverName.isNotBlank()) {
+                        Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
+                        if (order.driverHidden) {
+                            Text("Esta entrega está oculta na tela do entregador.", color = Muted, fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (order.driverHidden) {
+                                    loading = true
+                                    repository.setDriverOrderVisibility(order.id, true) { result ->
+                                        loading = false
+                                        result.onSuccess {
+                                            message = "Entrega restaurada na tela de ${order.assignedDriverName}."
+                                            refresh()
+                                        }.onFailure { error ->
+                                            message = error.localizedMessage ?: "Não foi possível restaurar a entrega."
+                                        }
+                                    }
+                                } else {
+                                    driverVisibilityConfirmation = order
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                        ) {
+                            Text(if (order.driverHidden) "Mostrar novamente ao entregador" else "Retirar da tela do entregador")
+                        }
+                    }
                     if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
                     if (order.status.lowercase() in listOf("recusada", "cancelada", "cancelado", "cancelada pelo cliente", "cancelado pelo cliente")) {
                         Spacer(Modifier.height(8.dp))
@@ -1387,6 +1426,34 @@ private fun OrdersScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text("A atribuição manual envia o pedido para o entregador selecionado. O aceite ou a recusa pelo entregador será ativado na próxima etapa.", color = Muted, fontSize = 11.sp)
     }
+    driverVisibilityConfirmation?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { driverVisibilityConfirmation = null },
+            title = { Text("Retirar entrega do entregador?") },
+            text = {
+                Text("A entrega de ${selected.customerName} será removida da tela de ${selected.assignedDriverName}. Ela continuará no painel administrativo, com o status e o histórico preservados. Isso não cancela a entrega.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    loading = true
+                    repository.setDriverOrderVisibility(selected.id, false) { result ->
+                        loading = false
+                        result.onSuccess {
+                            driverVisibilityConfirmation = null
+                            message = "Entrega retirada da tela do entregador. Histórico preservado."
+                            refresh()
+                        }.onFailure { error ->
+                            message = error.localizedMessage ?: "Não foi possível retirar a entrega."
+                        }
+                    }
+                }, enabled = !loading) { Text("Retirar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { driverVisibilityConfirmation = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
     deleteConfirmation?.let { selected ->
         AlertDialog(
             onDismissRequest = { deleteConfirmation = null },
