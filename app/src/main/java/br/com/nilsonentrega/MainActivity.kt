@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 surfaceVariant = LightBlue,
                 outline = Color(0xFFD6E0EF)
             )) {
+                UpdateChecker()
                 NilsonEntregaApp()
             }
         }
