@@ -913,31 +913,22 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
     }
 }
 
-@Composable
-private fun catalogProductIcon(index: Int): ImageVector = when (index) {
-    0, 1, 2, 3, 4 -> Icons.Filled.WaterDrop
-    5 -> Icons.Filled.ElectricBolt
-    6 -> Icons.Filled.WaterDrop
-    7, 8 -> Icons.Filled.LocalFireDepartment
-    9 -> Icons.Filled.Whatshot
-    10 -> Icons.Filled.AcUnit
-    11, 13 -> Icons.Filled.Settings
-    else -> Icons.Filled.Build
+private fun catalogProductImage(index: Int): String = when (index) {
+    0 -> "https://dojiw2m9tvv09.cloudfront.net/82036/product/bidon201353.png"
+    1, 2 -> "https://songlongplastic.com/wp-content/uploads/2021/12/Chai-15ml_.jpg"
+    3 -> "https://paketsu.com.tr/image/cache/catalog/K%C4%B1z%C4%B1lay%20Su%2024%20x%20500%20ml-700x700.png"
+    4 -> "https://www.ewines.co.il/cdn/shop/files/600X600_13_201aa62a-c288-4e18-af7a-0de6f2e8c57a.png?v=1775549184"
+    5 -> "https://images.tcdn.com.br/img/img_prod/635132/bomba_eletrica_recarregavel_para_galao_de_agua_ta04_2193_2_20200305161021.jpg"
+    6 -> "https://a.allegroimg.com/original/112063/716672d74a9fb049f473e894059c/POMPKA-KRANIK-DO-WODY-GALONOWEJ-DOZOWNIK-DYSTRYBUTOR-NALEWAK-18-9-GALONOW"
+    7, 8 -> "https://cdn.globalso.com/ltanks/16807670561.png"
+    9 -> "https://media.cdn.bauhaus/m/1494884/12.jpg"
+    10 -> "https://www.solucoesindustriais.com.br/images/produtos/imagens_11660/saco-de-gelo-em-sp_11660_295270_1578593635313_cover.jpg"
+    11 -> "https://www.gettyimages.com/"
+    12 -> "https://www.campingvaruhuset.se/bilder/artiklar/69537.jpg?m=1652194080"
+    else -> "https://images.tcdn.com.br/img/img_prod/1022541/abracadeira_rosca_sem_fim_inox_abertura_22_x_32_mm_f_14_mm_10_unidades_euroaco_20094_1_f21c23dcb032d40b0faa743d850e95b8.jpg"
 }
 
-private fun catalogIconTint(index: Int): Color = when (index) {
-    1, 3, 7, 8, 9 -> Color(0xFFE65353)
-    0, 2, 4, 5, 6 -> Color(0xFF1976D2)
-    10 -> Color(0xFF36A6D9)
-    else -> Color(0xFFDA922B)
-}
-
-private fun catalogIconBackground(index: Int): Color = when (index) {
-    1, 3, 7, 8, 9 -> Color(0xFFFFEEEE)
-    0, 2, 4, 5, 6 -> Color(0xFFEAF3FF)
-    10 -> Color(0xFFEAF8FF)
-    else -> Color(0xFFFFF5E5)
-}
+private fun catalogIconBackground(index: Int): Color = Color.White
 
 @Composable
 private fun OrdersScreen(onBack: () -> Unit) {
@@ -1080,19 +1071,15 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    coil.compose.AsyncImage(
+                        model = catalogProductImage(catalogItems.indexOf(item)),
+                        contentDescription = item.second,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier
-                            .size(58.dp)
-                            .background(catalogIconBackground(catalogItems.indexOf(item)), RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = catalogProductIcon(catalogItems.indexOf(item)),
-                            contentDescription = item.second,
-                            tint = catalogIconTint(catalogItems.indexOf(item)),
-                            modifier = Modifier.size(35.dp)
-                        )
-                    }
+                            .size(72.dp)
+                            .background(catalogIconBackground(catalogItems.indexOf(item)), RoundedCornerShape(12.dp))
+                            .padding(4.dp)
+                    )
                     Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.second, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
