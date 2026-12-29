@@ -13,6 +13,7 @@ import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -151,9 +152,14 @@ fun NilsonEntregaApp() {
     var role by remember { mutableStateOf(AppRole.LOGIN) }
     var userName by remember { mutableStateOf("") }
     var showExitDialog by remember { mutableStateOf(false) }
+    var showBackgroundPrompt by remember { mutableStateOf(false) }
     var lastBackPress by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
+        delay(1800)
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        showBackgroundPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !powerManager.isIgnoringBatteryOptimizations(context.packageName)
         authRepository.restoreSession { result ->
             result?.onSuccess { profile ->
                 userName = profile.name
@@ -176,6 +182,32 @@ fun NilsonEntregaApp() {
                 Toast.makeText(context, "Pressione voltar novamente para sair.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    if (showBackgroundPrompt) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundPrompt = false },
+            title = { Text("Ativar funcionamento em segundo plano") },
+            text = { Text("Para receber avisos de novas entregas e mensagens mesmo com a tela apagada, autorize o Nilson Entrega a não ser limitado pela economia de bateria. O Android abrirá uma tela do sistema para você confirmar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBackgroundPrompt = false
+                    try {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + context.packageName)
+                            )
+                        )
+                    } catch (_: Exception) {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }) { Text("Autorizar no Android") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackgroundPrompt = false }) { Text("Agora não") }
+            }
+        )
     }
 
     if (showExitDialog) {
@@ -396,7 +428,7 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
         }
 
         Spacer(Modifier.height(18.dp))
-        BackgroundOperationButton()
+        BackgroundPermissionBanner()
         Spacer(Modifier.height(10.dp))
         Text("Visão geral", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
@@ -490,20 +522,22 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
         }
 
         Spacer(Modifier.height(18.dp))
-        Text("Módulos do sistema", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onOpenOrders, modifier = Modifier.fillMaxWidth()) { Text("Abrir módulo de entregas") }
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onOpenInventory, modifier = Modifier.fillMaxWidth()) { Text("Estoque · Produtos e quantidades") }
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onOpenFinance, modifier = Modifier.fillMaxWidth()) { Text("Financeiro · Caixa e despesas") }
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onOpenMessages, modifier = Modifier.fillMaxWidth()) { Text("Mensagens · Comunicar entregadores") }
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onOpenSupportChat, modifier = Modifier.fillMaxWidth()) { Text("Chat de suporte · Falar com entregadores") }
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onOpenTeam, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Text("Abrir equipe e consultar cadastros")
+        Text("Central de gerenciamento", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text("Acesse cada área por cartões organizados.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardActionCard("Entregas", "Pedidos e designações", "📦", Modifier.weight(1f), onOpenOrders)
+            DashboardActionCard("Equipe", "Entregadores e acessos", "👥", Modifier.weight(1f), onOpenTeam)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardActionCard("Estoque", "Produtos e quantidades", "🧾", Modifier.weight(1f), onOpenInventory)
+            DashboardActionCard("Financeiro", "Caixa e despesas", "💰", Modifier.weight(1f), onOpenFinance)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardActionCard("Avisos", "Comunicados gerais", "📢", Modifier.weight(1f), onOpenMessages)
+            DashboardActionCard("Chat de suporte", "Conversas individuais", "💬", Modifier.weight(1f), onOpenSupportChat)
         }
         Spacer(Modifier.height(18.dp))
     }
@@ -1120,27 +1154,48 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             Button(onClick = onBack) { Text("Sair") }
         }
         Spacer(Modifier.height(16.dp))
-        DriverMessagesSection()
-        Spacer(Modifier.height(12.dp))
-        DriverSupportChatSection(userName)
-        Spacer(Modifier.height(12.dp))
-        BackgroundOperationButton()
+        BackgroundPermissionBanner()
         Spacer(Modifier.height(10.dp))
-        Text("GPS do turno", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Text(if (gpsActive) "Localização compartilhada com o administrador." else "Ative o GPS ao começar o turno. O serviço permanece ativo com uma notificação.", color = Muted, fontSize = 12.sp)
-        Button(onClick = {
-            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if (fine || coarse) startGps() else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (gpsActive) "GPS ativo" else "Iniciar compartilhamento GPS") }
-        Button(onClick = {
-            context.stopService(Intent(context, DriverLocationService::class.java))
-            gpsActive = false
-            message = "GPS do turno desligado."
-        }, modifier = Modifier.fillMaxWidth()) { Text("Encerrar GPS do turno") }
-        Spacer(Modifier.height(12.dp))
-        Text("Minhas entregas", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar entregas") }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = if (gpsActive) Color(0xFFE8F7EF) else CardSurface)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(11.dp).background(if (gpsActive) Color(0xFF16864A) else Muted, CircleShape))
+                    Spacer(Modifier.size(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (gpsActive) "Você está ONLINE" else "Você está OFFLINE", color = if (gpsActive) Color(0xFF16864A) else Navy, fontWeight = FontWeight.Bold)
+                        Text("GPS e compartilhamento com o administrador", color = Muted, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = onToggleDarkMode) { Text(if (darkMode) "☀️" else "🌙") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("A localização é obrigatória para permanecer online e receber entregas.", color = Muted, fontSize = 12.sp)
+                Button(onClick = {
+                    context.stopService(Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_STOP))
+                    gpsActive = false
+                    locationReady = false
+                    message = "Turno encerrado. Ative a localização para voltar a ficar online."
+                }, modifier = Modifier.fillMaxWidth()) { Text("Encerrar turno e ficar offline") }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardActionCard("Minhas entregas", "${orders.size} pedido(s) atribuídos", "📦", Modifier.weight(1f)) { refresh() }
+            DashboardActionCard("Atualizar", "Sincronizar pedidos", "🔄", Modifier.weight(1f)) { refresh() }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Comunicação", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        DriverMessagesSection()
+        Spacer(Modifier.height(10.dp))
+        DriverSupportChatSection(userName)
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Minhas entregas", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }) { Text("Atualizar") }
+        }
         Text(message, color = Muted, fontSize = 12.sp)
         orders.forEach { order ->
             Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
@@ -1258,22 +1313,54 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
 }
 
 @Composable
-private fun BackgroundOperationButton() {
+@Composable
+private fun BackgroundPermissionBanner() {
     val context = LocalContext.current
-    Button(
-        onClick = {
-            try {
-                val intent = Intent(
-                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:" + context.packageName)
-                )
-                context.startActivity(intent)
-            } catch (_: Exception) {
-                context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            }
-        },
-        modifier = Modifier.fillMaxWidth()
+    var allowed by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                powerManager.isIgnoringBatteryOptimizations(context.packageName)
+            delay(2500)
+        }
+    }
+    if (!allowed) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF2D9))
+        ) {
+            Text(
+                "⚠️ Segundo plano não autorizado. Os avisos de entregas e mensagens podem atrasar. Autorize quando o Android solicitar ao abrir o aplicativo.",
+                modifier = Modifier.padding(12.dp),
+                color = Color(0xFF805000),
+                fontSize = 12.sp
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun DashboardActionCard(
+    title: String,
+    subtitle: String,
+    icon: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Text("Permitir funcionamento em segundo plano")
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(icon, fontSize = 24.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(title, color = Navy, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Muted, fontSize = 11.sp)
+        }
     }
 }
