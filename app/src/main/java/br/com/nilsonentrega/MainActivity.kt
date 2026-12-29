@@ -1470,7 +1470,8 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                                 repository.updateDeliveryProgress(order.id, "a_caminho") { result ->
                                     loading = false
                                     result.onSuccess {
-                                        message = "Entrega iniciada. Abrindo navegação; sua localização continua sendo compartilhada com o administrador."
+                                        message = "Entrega iniciada. Abrindo navegação; sua localização será compartilhada com o administrador."
+                                        if (locationReady && !gpsActive) startGps()
                                         refresh()
                                         try {
                                             val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(order.address + " " + order.neighborhood)))
