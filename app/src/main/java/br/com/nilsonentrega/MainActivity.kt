@@ -873,21 +873,14 @@ private data class AddressSuggestion(
 )
 
 private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
-    var connection: HttpURLConnection? = null
-    try {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=5&lang=pt")
-        connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 8000
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "NilsonEntrega-Android")
-        }
-        if (connection.responseCode !in 200..299) return@withContext emptyList()
-        val body = connection.inputStream.bufferedReader().use { it.readText() }
-        val features = JSONObject(body).optJSONArray("features") ?: return@withContext emptyList()
-        val suggestions = mutableListOf<AddressSuggestion>()
+    val cleanedQuery = query.trim()
+    if (cleanedQuery.length < 3) return@withContext emptyList()
+
+    fun valid(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+
+    fun parsePhoton(body: String): List<AddressSuggestion> {
+        val features = JSONObject(body).optJSONArray("features") ?: return emptyList()
+        val results = mutableListOf<AddressSuggestion>()
         for (index in 0 until features.length()) {
             val feature = features.optJSONObject(index) ?: continue
             val properties = feature.optJSONObject("properties") ?: continue
@@ -896,29 +889,100 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
             val longitude = coordinates.optDouble(0, Double.NaN)
             val latitude = coordinates.optDouble(1, Double.NaN)
             if (!latitude.isFinite() || !longitude.isFinite()) continue
-            val street = properties.optString("street").takeIf { it.isNotBlank() && it != "null" }
-            val number = properties.optString("housenumber").takeIf { it.isNotBlank() && it != "null" }
-            val name = properties.optString("name").takeIf { it.isNotBlank() && it != "null" }
+
+            val street = valid(properties.optString("street"))
+            val name = valid(properties.optString("name"))
+            val number = valid(properties.optString("housenumber"))
             val main = listOfNotNull(street ?: name, number).joinToString(", ")
             if (main.isBlank()) continue
+
             val neighborhood = listOf("district", "locality", "suburb")
-                .mapNotNull { key -> properties.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                .mapNotNull { valid(properties.optString(it)) }
                 .distinct().firstOrNull().orEmpty()
-            val city = listOf("city", "state")
-                .mapNotNull { key -> properties.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+            val city = listOf("city", "county", "state")
+                .mapNotNull { valid(properties.optString(it)) }
                 .distinct()
             val display = (listOf(main) + listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) + city)
                 .distinct().joinToString(" - ")
-            if (suggestions.none { it.display == display }) {
-                suggestions.add(AddressSuggestion(display, neighborhood, latitude, longitude))
+            if (results.none { it.display.equals(display, ignoreCase = true) }) {
+                results.add(AddressSuggestion(display, neighborhood, latitude, longitude))
             }
-            if (suggestions.size == 5) break
+            if (results.size >= 5) break
         }
-        suggestions
+        return results
+    }
+
+    fun parseNominatim(body: String): List<AddressSuggestion> {
+        val items = org.json.JSONArray(body)
+        val results = mutableListOf<AddressSuggestion>()
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val address = item.optJSONObject("address") ?: continue
+            val latitude = item.optString("lat").toDoubleOrNull() ?: continue
+            val longitude = item.optString("lon").toDoubleOrNull() ?: continue
+            val street = valid(address.optString("road"))
+                ?: valid(address.optString("pedestrian"))
+                ?: valid(address.optString("residential"))
+                ?: valid(item.optString("name"))
+                ?: continue
+            val number = valid(address.optString("house_number"))
+            val main = listOfNotNull(street, number).joinToString(", ")
+            val neighborhood = valid(address.optString("neighbourhood"))
+                ?: valid(address.optString("suburb"))
+                ?: valid(address.optString("city_district")).orEmpty()
+            val city = listOf("city", "town", "village", "municipality", "state")
+                .mapNotNull { valid(address.optString(it)) }.distinct()
+            val display = (listOf(main) + listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) + city)
+                .distinct().joinToString(" - ")
+            if (results.none { it.display.equals(display, ignoreCase = true) }) {
+                results.add(AddressSuggestion(display, neighborhood, latitude, longitude))
+            }
+            if (results.size >= 5) break
+        }
+        return results
+    }
+
+    var photonConnection: HttpURLConnection? = null
+    try {
+        val encoded = URLEncoder.encode(cleanedQuery, "UTF-8")
+        val photonUrl = URL("https://photon.komoot.io/api/?q=$encoded&limit=8&lang=pt")
+        photonConnection = (photonUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 10000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "NilsonEntrega-Android/1.0 (address autocomplete)")
+        }
+        if (photonConnection.responseCode in 200..299) {
+            val body = photonConnection.inputStream.bufferedReader().use { it.readText() }
+            val photonResults = parsePhoton(body)
+            if (photonResults.isNotEmpty()) return@withContext photonResults
+        }
+    } catch (_: Exception) {
+        // Se o serviço principal falhar, tenta a fonte alternativa abaixo.
+    } finally {
+        photonConnection?.disconnect()
+    }
+
+    var fallbackConnection: HttpURLConnection? = null
+    try {
+        val encoded = URLEncoder.encode(cleanedQuery, "UTF-8")
+        val fallbackUrl = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=br&limit=5&q=$encoded")
+        fallbackConnection = (fallbackUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 10000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9")
+            setRequestProperty("User-Agent", "NilsonEntrega-Android/1.0 (address autocomplete)")
+        }
+        if (fallbackConnection.responseCode !in 200..299) return@withContext emptyList()
+        val body = fallbackConnection.inputStream.bufferedReader().use { it.readText() }
+        parseNominatim(body)
     } catch (_: Exception) {
         emptyList()
     } finally {
-        connection?.disconnect()
+        fallbackConnection?.disconnect()
     }
 }
 
@@ -1012,9 +1076,13 @@ private fun OrdersScreen(onBack: () -> Unit) {
             addressSuggestions = emptyList()
             addressSearchLoading = false
         } else {
-            delay(500)
+            delay(1100)
             addressSearchLoading = true
-            addressSuggestions = searchPhotonAddresses(address.trim())
+            val typedQuery = address.trim()
+            val results = searchPhotonAddresses(typedQuery)
+            if (address.trim() == typedQuery && !addressWasSelected) {
+                addressSuggestions = results
+            }
             addressSearchLoading = false
         }
     }
