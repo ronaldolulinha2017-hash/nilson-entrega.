@@ -1,8 +1,14 @@
 package br.com.nilsonentrega
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -515,6 +522,24 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
     var refusalReasons by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var receivedAmounts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var finalPaymentMethods by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var gpsActive by remember { mutableStateOf(false) }
+
+    fun startGps() {
+        val intent = Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+        gpsActive = true
+        message = "GPS do turno ativado. Sua localização será compartilhada com o administrador."
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true || permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            startGps()
+        } else {
+            message = "Permita o acesso à localização para ativar o GPS do turno."
+        }
+    }
 
     fun refresh() {
         message = "Atualizando suas entregas..."
@@ -540,6 +565,19 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
             Button(onClick = onBack) { Text("Sair") }
         }
         Spacer(Modifier.height(16.dp))
+        Text("GPS do turno", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(if (gpsActive) "Localização compartilhada com o administrador." else "Ative o GPS ao começar o turno. O serviço permanece ativo com uma notificação.", color = Muted, fontSize = 12.sp)
+        Button(onClick = {
+            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (fine || coarse) startGps() else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (gpsActive) "GPS ativo" else "Iniciar compartilhamento GPS") }
+        Button(onClick = {
+            context.stopService(Intent(context, DriverLocationService::class.java))
+            gpsActive = false
+            message = "GPS do turno desligado."
+        }, modifier = Modifier.fillMaxWidth()) { Text("Encerrar GPS do turno") }
+        Spacer(Modifier.height(12.dp))
         Text("Minhas entregas", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar entregas") }
         Text(message, color = Muted, fontSize = 12.sp)
@@ -654,6 +692,6 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("O entregador pode aceitar, iniciar a rota e concluir a entrega registrando a forma e o valor recebido. GPS e navegação integrada serão etapas posteriores.", color = Muted, fontSize = 11.sp)
+        Text("O GPS funciona enquanto o turno estiver ativo. Encerre o compartilhamento ao terminar o expediente. O mapa administrativo será conectado na próxima etapa.", color = Muted, fontSize = 11.sp)
     }
 }
