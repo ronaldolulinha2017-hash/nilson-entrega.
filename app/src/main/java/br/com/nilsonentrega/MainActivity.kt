@@ -710,83 +710,7 @@ private fun TeamScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) {
-            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        } else if (deviceLocationEnabled()) {
-            locationReady = true
-            startGps()
-        } else {
-            locationReady = false
-            message = "Ative a localização do celular para continuar."
-        }
-        refresh()
-    }
-
-    DisposableEffect(repository) {
-        var firstSnapshot = true
-        val seenOrderIds = mutableSetOf<String>()
-        val registration = repository.listenAssignedOrders { result ->
-            result.onSuccess { assigned ->
-                orders = assigned
-                message = "${assigned.size} entrega(s) atribuída(s)."
-                if (firstSnapshot) {
-                    seenOrderIds.addAll(assigned.map { it.id })
-                    firstSnapshot = false
-                } else {
-                    assigned.filter { it.status == "aguardando_aceite" && seenOrderIds.add(it.id) }.forEach { order ->
-                        DeliveryNotifications.show(context, order.id, order.customerName, order.address)
-                    }
-                }
-            }.onFailure { error ->
-                message = error.localizedMessage ?: "Não foi possível acompanhar novas entregas."
-            }
-        }
-        onDispose { registration?.remove() }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2500)
-            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if ((!fine && !coarse) || !deviceLocationEnabled()) {
-                locationReady = false
-                gpsActive = false
-                context.stopService(Intent(context, DriverLocationService::class.java))
-                message = "Localização desligada. Ative novamente para continuar usando o aplicativo."
-            }
-        }
-    }
-
-    if (!locationReady) {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Localização obrigatória", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("Para receber entregas e compartilhar sua posição com o depósito, permita o acesso à localização e mantenha a localização do celular ativada.", color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.height(18.dp))
-            Button(onClick = {
-                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                if (!fine && !coarse) {
-                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                } else {
-                    val enabled = deviceLocationEnabled()
-                    locationReady = enabled
-                    if (enabled) startGps() else context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Ativar / verificar localização") }
-            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Sair do aplicativo") }
-        }
-        return
-    }
+    LaunchedEffect(Unit) { refresh() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1035,7 +959,85 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
+            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        } else if (deviceLocationEnabled()) {
+            locationReady = true
+            startGps()
+        } else {
+            locationReady = false
+            message = "Ative a localização do celular para continuar."
+        }
+        refresh()
+    }
+
+    DisposableEffect(repository) {
+        var firstSnapshot = true
+        val seenOrderIds = mutableSetOf<String>()
+        val registration = repository.listenAssignedOrders { result ->
+            result.onSuccess { assigned ->
+                orders = assigned
+                message = "${assigned.size} entrega(s) atribuída(s)."
+                if (firstSnapshot) {
+                    seenOrderIds.addAll(assigned.map { it.id })
+                    firstSnapshot = false
+                } else {
+                    assigned.filter { it.status == "aguardando_aceite" && seenOrderIds.add(it.id) }.forEach { order ->
+                        DeliveryNotifications.show(context, order.id, order.customerName, order.address)
+                    }
+                }
+            }.onFailure { error ->
+                message = error.localizedMessage ?: "Não foi possível acompanhar novas entregas."
+            }
+        }
+        onDispose { registration?.remove() }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2500)
+            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if ((!fine && !coarse) || !deviceLocationEnabled()) {
+                if (locationReady) {
+                    locationReady = false
+                    gpsActive = false
+                    context.stopService(Intent(context, DriverLocationService::class.java))
+                    message = "Localização desligada. Ative novamente para continuar usando o aplicativo."
+                }
+            }
+        }
+    }
+
+    if (!locationReady) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Localização obrigatória", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Text("Para receber entregas e compartilhar sua posição com o depósito, permita o acesso à localização e mantenha a localização do celular ativada.", color = Muted, fontSize = 14.sp)
+            Spacer(Modifier.height(18.dp))
+            Button(onClick = {
+                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (!fine && !coarse) {
+                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                } else {
+                    val enabled = deviceLocationEnabled()
+                    locationReady = enabled
+                    if (enabled) startGps() else context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Ativar / verificar localização") }
+            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Sair do aplicativo") }
+        }
+        return
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
