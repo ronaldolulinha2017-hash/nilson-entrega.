@@ -318,14 +318,7 @@ private fun TeamScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        refresh()
-        TeamRepository(context).loadMembers { result ->
-            result.onSuccess { list ->
-                drivers = list.filter { it.active && (it.role == "driver" || it.role == "entregador") }
-            }
-        }
-    }
+    LaunchedEffect(Unit) { refresh() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -394,7 +387,14 @@ private fun OrdersScreen(onBack: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        TeamRepository(context).loadMembers { result ->
+            result.onSuccess { list ->
+                drivers = list.filter { it.active && (it.role == "driver" || it.role == "entregador") }
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
