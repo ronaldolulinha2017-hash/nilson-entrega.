@@ -17,7 +17,10 @@ data class DeliveryOrder(
     val paymentMethod: String,
     val status: String,
     val assignedDriverName: String,
-    val refusalReason: String
+    val refusalReason: String,
+    val paymentMethodFinal: String,
+    val amountReceived: Double,
+    val changeDue: Double
 )
 
 class OrderRepository(context: Context) {
@@ -45,7 +48,10 @@ class OrderRepository(context: Context) {
                         paymentMethod = doc.getString("paymentMethod") ?: "Não informado",
                         status = doc.getString("status") ?: "novo",
                         assignedDriverName = doc.getString("assignedDriverName") ?: "",
-                        refusalReason = doc.getString("refusalReason") ?: ""
+                        refusalReason = doc.getString("refusalReason") ?: "",
+                        paymentMethodFinal = doc.getString("paymentMethodFinal") ?: "",
+                        amountReceived = doc.getDouble("amountReceived") ?: 0.0,
+                        changeDue = doc.getDouble("changeDue") ?: 0.0
                     )
                 }
                 onResult(Result.success(orders))
@@ -77,7 +83,10 @@ class OrderRepository(context: Context) {
                         paymentMethod = doc.getString("paymentMethod") ?: "Não informado",
                         status = doc.getString("status") ?: "novo",
                         assignedDriverName = doc.getString("assignedDriverName") ?: "",
-                        refusalReason = doc.getString("refusalReason") ?: ""
+                        refusalReason = doc.getString("refusalReason") ?: "",
+                        paymentMethodFinal = doc.getString("paymentMethodFinal") ?: "",
+                        amountReceived = doc.getDouble("amountReceived") ?: 0.0,
+                        changeDue = doc.getDouble("changeDue") ?: 0.0
                     )
                 }.sortedBy { it.status }
                 onResult(Result.success(orders))
@@ -97,6 +106,38 @@ class OrderRepository(context: Context) {
                 "status" to "recusada",
                 "refusalReason" to reason.trim(),
                 "refusedAt" to FieldValue.serverTimestamp()
+            )
+        }
+        database.collection("orders").document(orderId).update(updates)
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+    fun updateDeliveryProgress(
+        orderId: String,
+        nextStatus: String,
+        paymentMethodFinal: String = "",
+        amountReceived: Double = 0.0,
+        total: Double = 0.0,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        val database = db
+        if (database == null || FirebaseAuth.getInstance(app!!).currentUser == null) {
+            onResult(Result.failure(IllegalStateException("Faça login novamente.")))
+            return
+        }
+        val updates = if (nextStatus == "a_caminho") {
+            mapOf("status" to nextStatus, "startedAt" to FieldValue.serverTimestamp())
+        } else {
+            val change = if (paymentMethodFinal.equals("Dinheiro", ignoreCase = true)) {
+                (amountReceived - total).coerceAtLeast(0.0)
+            } else 0.0
+            mapOf(
+                "status" to "concluida",
+                "paymentMethodFinal" to paymentMethodFinal.trim(),
+                "amountReceived" to amountReceived,
+                "changeDue" to change,
+                "completedAt" to FieldValue.serverTimestamp()
             )
         }
         database.collection("orders").document(orderId).update(updates)
