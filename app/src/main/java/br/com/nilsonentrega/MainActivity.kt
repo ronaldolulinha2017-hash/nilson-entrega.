@@ -1169,7 +1169,6 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                         Text(if (gpsActive) "Você está ONLINE" else "Você está OFFLINE", color = if (gpsActive) Color(0xFF16864A) else Navy, fontWeight = FontWeight.Bold)
                         Text("GPS e compartilhamento com o administrador", color = Muted, fontSize = 11.sp)
                     }
-                    TextButton(onClick = onToggleDarkMode) { Text(if (darkMode) "☀️" else "🌙") }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("A localização é obrigatória para permanecer online e receber entregas.", color = Muted, fontSize = 12.sp)
@@ -1180,11 +1179,6 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                     message = "Turno encerrado. Ative a localização para voltar a ficar online."
                 }, modifier = Modifier.fillMaxWidth()) { Text("Encerrar turno e ficar offline") }
             }
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashboardActionCard("Minhas entregas", "${orders.size} pedido(s) atribuídos", "📦", Modifier.weight(1f)) { refresh() }
-            DashboardActionCard("Atualizar", "Sincronizar pedidos", "🔄", Modifier.weight(1f)) { refresh() }
         }
         Spacer(Modifier.height(14.dp))
         Text("Comunicação", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
