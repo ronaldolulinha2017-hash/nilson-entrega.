@@ -75,6 +75,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -90,10 +93,19 @@ private val Muted: Color @Composable get() = if (LocalDarkMode.current) Color(0x
 private val CardSurface: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF1B2736) else Color.White
 
 class MainActivity : ComponentActivity() {
+    private fun enableImmersiveMode() {
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(9, 38, 95)
-        window.navigationBarColor = android.graphics.Color.rgb(9, 38, 95)
+        enableImmersiveMode()
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(
                 primary = Orange,
@@ -111,6 +123,11 @@ class MainActivity : ComponentActivity() {
                 NilsonEntregaApp()
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveMode()
     }
 }
 
