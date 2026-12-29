@@ -20,11 +20,14 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 
 class DriverLocationService : Service(), LocationListener {
     private lateinit var locationManager: LocationManager
     private var uid: String? = null
     private var fineLocationAvailable: Boolean = false
+    private var accountActive: Boolean = false
+    private var userStatusRegistration: ListenerRegistration? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -46,7 +49,28 @@ class DriverLocationService : Service(), LocationListener {
             return START_NOT_STICKY
         }
         uid = user.uid
+        accountActive = false
         startForeground(NOTIFICATION_ID, buildNotification())
+        // A sessão pode continuar aberta mesmo depois de o administrador desativar
+        // o cadastro. Observa o perfil no Firestore e encerra o GPS imediatamente.
+        val appForStatus = FirebaseApp.getApps(this).firstOrNull()
+        if (appForStatus != null) {
+            userStatusRegistration?.remove()
+            userStatusRegistration = FirebaseFirestore.getInstance(appForStatus)
+                .collection("users").document(user.uid)
+                .addSnapshotListener { profile, error ->
+                    if (error != null) return@addSnapshotListener
+                    val enabled = profile?.exists() == true &&
+                        profile.getBoolean("active") == true &&
+                        profile.getString("role")?.lowercase() in listOf("driver", "entregador")
+                    accountActive = enabled
+                    if (!enabled) {
+                        markInactive()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
+        }
 
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -89,6 +113,7 @@ class DriverLocationService : Service(), LocationListener {
             if (location.accuracy > maximumAccuracy) return
         }
         val currentUid = uid ?: return
+        if (!accountActive) return
         val app = FirebaseApp.getApps(this).firstOrNull() ?: return
         FirebaseFirestore.getInstance(app).collection("driver_locations").document(currentUid).set(
             mapOf(
@@ -103,6 +128,8 @@ class DriverLocationService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        userStatusRegistration?.remove()
+        userStatusRegistration = null
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         markInactive()
         super.onDestroy()
