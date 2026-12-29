@@ -15,8 +15,8 @@ android {
         applicationId = "br.com.nilsonentrega"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.9.1"
+        versionCode = providers.gradleProperty("versionCodeOverride").orElse("32").get().toInt()
+        versionName = "1.9." + providers.gradleProperty("versionCodeOverride").orElse("1").get()
     }
 
     compileOptions {
