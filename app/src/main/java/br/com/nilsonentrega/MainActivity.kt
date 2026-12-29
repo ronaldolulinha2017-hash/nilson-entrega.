@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM }
+private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS }
 
 @Composable
 fun NilsonEntregaApp() {
@@ -84,11 +84,12 @@ fun NilsonEntregaApp() {
                     }
                 }
             )
-            AppRole.ADMIN -> AdminHome(userName, onOpenTeam = { role = AppRole.TEAM }) {
+            AppRole.ADMIN -> AdminHome(userName, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
             }
             AppRole.TEAM -> TeamScreen(onBack = { role = AppRole.ADMIN })
+            AppRole.ORDERS -> OrdersScreen(onBack = { role = AppRole.ADMIN })
             AppRole.DRIVER -> DriverHome(userName) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
@@ -154,7 +155,7 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onBack: () -> Unit) {
+private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
@@ -218,6 +219,8 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onBack: () -> Un
 
         Spacer(Modifier.height(18.dp))
         Text("Módulos do sistema", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenOrders, modifier = Modifier.fillMaxWidth()) { Text("Abrir módulo de entregas") }
         Spacer(Modifier.height(8.dp))
         ModuleRow("Entregas", "Pedidos, atribuição e acompanhamento")
         ModuleRow("Estoque", "Depósito, veículos e vasilhames")
@@ -351,6 +354,103 @@ private fun TeamScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         Text("Por segurança, esta tela é somente de consulta. A criação de contas e a definição de permissões serão feitas por um fluxo administrativo protegido.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+
+@Composable
+private fun OrdersScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember { OrderRepository(context) }
+    var customer by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var neighborhood by remember { mutableStateOf("") }
+    var products by remember { mutableStateOf("") }
+    var total by remember { mutableStateOf("") }
+    var payment by remember { mutableStateOf("Dinheiro") }
+    var notes by remember { mutableStateOf("") }
+    var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
+    var message by remember { mutableStateOf("Carregando pedidos...") }
+    var loading by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        message = "Atualizando pedidos..."
+        repository.loadOrders { result ->
+            result.onSuccess {
+                orders = it
+                message = "${it.size} pedido(s) cadastrado(s)."
+            }.onFailure {
+                message = it.localizedMessage ?: "Não foi possível carregar os pedidos. Verifique as regras do Firestore."
+            }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Entregas", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Cadastro e consulta de pedidos", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onBack) { Text("Voltar") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Novo pedido", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(customer, { customer = it }, Modifier.fillMaxWidth(), label = { Text("Nome do cliente") }, singleLine = true)
+        OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Telefone") }, singleLine = true)
+        OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Endereço completo") })
+        OutlinedTextField(neighborhood, { neighborhood = it }, Modifier.fillMaxWidth(), label = { Text("Bairro") }, singleLine = true)
+        OutlinedTextField(products, { products = it }, Modifier.fillMaxWidth(), label = { Text("Produtos e quantidades") }, minLines = 2)
+        OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Valor total (ex.: 35,00)") }, singleLine = true)
+        OutlinedTextField(payment, { payment = it }, Modifier.fillMaxWidth(), label = { Text("Forma de pagamento") }, singleLine = true)
+        OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Observações (opcional)") }, minLines = 2)
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                val amount = total.trim().replace(",", ".").toDoubleOrNull()
+                if (customer.isBlank() || address.isBlank() || products.isBlank() || amount == null || amount < 0) {
+                    message = "Preencha cliente, endereço, produtos e um valor válido."
+                } else {
+                    loading = true
+                    message = "Salvando pedido..."
+                    repository.createOrder(customer, phone, address, neighborhood, products, amount, payment, notes) { result ->
+                        loading = false
+                        result.onSuccess {
+                            customer = ""; phone = ""; address = ""; neighborhood = ""
+                            products = ""; total = ""; notes = ""
+                            message = "Pedido salvo com sucesso."
+                            refresh()
+                        }.onFailure {
+                            message = it.localizedMessage ?: "Falha ao salvar. Verifique as regras do Firestore."
+                        }
+                    }
+                }
+            },
+            enabled = !loading,
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) { Text(if (loading) "Salvando..." else "Salvar pedido") }
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Pedidos cadastrados", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Button(onClick = { refresh() }) { Text("Atualizar") }
+        }
+        orders.forEach { order ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold)
+                    Text("${order.address} · ${order.neighborhood}", color = Muted, fontSize = 12.sp)
+                    Text(order.products, color = Navy, fontSize = 13.sp)
+                    Text("R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Nesta etapa o pedido fica salvo e listado. A escolha do entregador e o aceite serão adicionados na próxima etapa.", color = Muted, fontSize = 11.sp)
     }
 }
 
