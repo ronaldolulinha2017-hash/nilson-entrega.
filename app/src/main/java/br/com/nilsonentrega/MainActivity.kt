@@ -320,7 +320,7 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
     Card(
         modifier = Modifier.fillMaxWidth().height(310.dp),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EEF2))
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -328,6 +328,8 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
                 WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    setBackgroundColor(android.graphics.Color.rgb(232, 238, 242))
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String) {
                             val latest = view.tag as? String ?: "[]"
@@ -340,43 +342,85 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
                         <html>
                         <head>
                           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-                          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-                          <style>html,body,#map{height:100%;width:100%;margin:0;padding:0} .leaflet-popup-content{font:14px Arial}</style>
+                          <style>
+                            *{box-sizing:border-box}
+                            html,body,#map{height:100%;width:100%;margin:0;padding:0;overflow:hidden}
+                            #map{position:relative;background:#e8eef2;font-family:Arial,sans-serif}
+                            .tile{position:absolute;width:256px;height:256px}
+                            .pin{position:absolute;transform:translate(-50%,-100%);z-index:5;text-align:center;white-space:nowrap}
+                            .dot{display:inline-block;background:#1769d2;color:white;border:3px solid white;border-radius:18px 18px 18px 2px;padding:7px 10px;font-size:12px;font-weight:bold;box-shadow:0 2px 7px #555}
+                            .inactive{background:#788695}
+                            .label{display:block;margin-top:3px;background:white;color:#142b4a;border-radius:5px;padding:3px 6px;font-size:11px;box-shadow:0 1px 4px #777}
+                            #note{position:absolute;left:6px;bottom:5px;z-index:8;background:#ffffffdd;color:#344054;padding:3px 6px;border-radius:4px;font-size:9px}
+                            #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#344054;font-size:13px;text-align:center;padding:20px;z-index:2}
+                          </style>
                         </head>
                         <body>
-                          <div id="map"></div>
-                          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+                          <div id="map">
+                            <div id="empty">Aguardando coordenadas GPS do entregador…</div>
+                            <div id="note">© OpenStreetMap</div>
+                          </div>
                           <script>
-                            const map = L.map('map').setView([-23.55,-46.63], 10);
-                            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                              maxZoom: 19,
-                              attribution: '&copy; OpenStreetMap'
-                            }).addTo(map);
-                            let driverMarkers = [];
-                            window.updateDrivers = function(items) {
-                              driverMarkers.forEach(marker => map.removeLayer(marker));
-                              driverMarkers = [];
-                              const valid = items.filter(item =>
-                                typeof item.lat === 'number' && typeof item.lon === 'number'
-                              );
-                              valid.forEach(item => {
-                                const marker = L.marker([item.lat, item.lon]).addTo(map);
-                                const popup = document.createElement('div');
-                                const name = document.createElement('strong');
-                                name.textContent = item.name || 'Entregador';
-                                const status = document.createElement('div');
-                                status.textContent = item.active ? 'GPS ativo' : 'GPS inativo';
-                                popup.appendChild(name);
-                                popup.appendChild(status);
-                                marker.bindPopup(popup);
-                                driverMarkers.push(marker);
-                              });
-                              if (valid.length === 1) {
-                                map.setView([valid[0].lat, valid[0].lon], 15);
-                              } else if (valid.length > 1) {
-                                map.fitBounds(L.latLngBounds(valid.map(item => [item.lat,item.lon])), {padding:[30,30]});
+                            const root=document.getElementById('map');
+                            const empty=document.getElementById('empty');
+                            function worldPoint(lat,lon,z){
+                              const size=256*Math.pow(2,z);
+                              const sin=Math.sin(lat*Math.PI/180);
+                              return {
+                                x:(lon+180)/360*size,
+                                y:(0.5-Math.log((1+sin)/(1-sin))/(4*Math.PI))*size
+                              };
+                            }
+                            window.updateDrivers=function(items){
+                              root.querySelectorAll('.tile,.pin').forEach(e=>e.remove());
+                              const valid=(items||[]).filter(d=>Number.isFinite(d.lat)&&Number.isFinite(d.lon));
+                              empty.style.display=valid.length?'none':'flex';
+                              if(!valid.length)return;
+                              const box=root.getBoundingClientRect();
+                              const zoom=valid.length===1?16:14;
+                              const centerLat=valid.reduce((s,d)=>s+d.lat,0)/valid.length;
+                              const centerLon=valid.reduce((s,d)=>s+d.lon,0)/valid.length;
+                              const center=worldPoint(centerLat,centerLon,zoom);
+                              const left=center.x-box.width/2;
+                              const top=center.y-box.height/2;
+                              const minX=Math.floor(left/256)-1;
+                              const maxX=Math.floor((left+box.width)/256)+1;
+                              const minY=Math.floor(top/256)-1;
+                              const maxY=Math.floor((top+box.height)/256)+1;
+                              const count=Math.pow(2,zoom);
+                              for(let x=minX;x<=maxX;x++){
+                                for(let y=minY;y<=maxY;y++){
+                                  if(y<0||y>=count)continue;
+                                  const img=document.createElement('img');
+                                  img.className='tile';
+                                  img.alt='';
+                                  img.src='https://tile.openstreetmap.org/'+zoom+'/'+((x%count+count)%count)+'/'+y+'.png';
+                                  img.style.left=(x*256-left)+'px';
+                                  img.style.top=(y*256-top)+'px';
+                                  img.onerror=function(){this.style.display='none'};
+                                  root.appendChild(img);
+                                }
                               }
+                              valid.forEach(d=>{
+                                const p=worldPoint(d.lat,d.lon,zoom);
+                                const marker=document.createElement('div');
+                                marker.className='pin';
+                                marker.style.left=(p.x-left)+'px';
+                                marker.style.top=(p.y-top)+'px';
+                                const dot=document.createElement('span');
+                                dot.className='dot'+(d.active?'':' inactive');
+                                dot.textContent='●';
+                                const label=document.createElement('span');
+                                label.className='label';
+                                label.textContent=(d.name||'Entregador')+(d.active?' · GPS ativo':' · GPS inativo');
+                                marker.appendChild(dot);
+                                marker.appendChild(label);
+                                root.appendChild(marker);
+                              });
                             };
+                            window.addEventListener('resize',()=>window.updateDrivers(window.lastItems||[]));
+                            const original=window.updateDrivers;
+                            window.updateDrivers=function(items){window.lastItems=items;original(items)};
                           </script>
                         </body>
                         </html>
