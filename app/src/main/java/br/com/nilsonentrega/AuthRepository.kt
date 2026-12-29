@@ -54,7 +54,7 @@ class AuthRepository(context: Context) {
                                 "Perfil não encontrado, inativo ou sem função válida. Fale com o administrador."
                             )))
                         } else {
-                            FirebaseMessaging.getInstance(app).token
+                            FirebaseMessaging.getInstance().token
                                 .addOnSuccessListener { token ->
                                     FirebaseFirestore.getInstance(app).collection("device_tokens").document(uid).set(
                                         mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
