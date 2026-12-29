@@ -1360,6 +1360,13 @@ private fun OrdersScreen(onBack: () -> Unit) {
                         }
                         Button(onClick = { cancelConfirmation = order }, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Cancelar entrega") }
                     }
+                    if (order.assignedDriverName.isBlank() && order.status !in listOf("concluida", "cancelada", "recusada")) {
+                        Button(
+                            onClick = { cancelConfirmation = order },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                        ) { Text("Cancelar entrega") }
+                    }
                     if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
                     if (order.status.lowercase() in listOf("recusada", "cancelada", "cancelado", "cancelada pelo cliente", "cancelado pelo cliente")) {
                         Spacer(Modifier.height(8.dp))
