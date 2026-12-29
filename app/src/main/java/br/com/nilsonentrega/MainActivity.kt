@@ -917,7 +917,7 @@ private fun catalogProductImage(index: Int): String = when (index) {
     0 -> "https://dojiw2m9tvv09.cloudfront.net/82036/product/bidon201353.png"
     1 -> "https://varanda.vtexassets.com/arquivos/ids/162775/7898014855104_1.jpg?v=638967451992570000"
     2 -> "https://aguamineralcristalina.com.br/uploads/%C3%81gua_Mineral_Cristalina_Sem_G%C3%A1s_1%2C5litros1.png"
-    3 -> "https://assets.ibecom.com.br/ib.item.image.large/l-3a40dc4e3fed4198b6f0fb881e50ee21.png"
+    3 -> "https://assets.instabuy.app.br/ib.item.image.large/l-e08f50c4528e46a78186abd1eb895b2f.png"
     4 -> "https://www.ewines.co.il/cdn/shop/files/600X600_13_201aa62a-c288-4e18-af7a-0de6f2e8c57a.png?v=1775549184"
     5 -> "https://images.tcdn.com.br/img/img_prod/635132/bomba_eletrica_recarregavel_para_galao_de_agua_ta04_2193_2_20200305161021.jpg"
     6 -> "https://a.allegroimg.com/original/112063/716672d74a9fb049f473e894059c/POMPKA-KRANIK-DO-WODY-GALONOWEJ-DOZOWNIK-DYSTRYBUTOR-NALEWAK-18-9-GALONOW"
