@@ -166,13 +166,17 @@ fun NilsonEntregaApp() {
     }
 
     val appScheme = if (darkMode) darkColorScheme(
-        primary = Orange, onPrimary = Color.White, secondary = Navy, onSecondary = Color.White,
-        tertiary = Blue, background = Background, onBackground = Navy,
-        surface = CardSurface, onSurface = Navy, surfaceVariant = LightBlue, onSurfaceVariant = Navy
+        primary = Color(0xFFFF7A1A), onPrimary = Color.White, secondary = Color(0xFFE8EEF9),
+        onSecondary = Color(0xFF101722), tertiary = Color(0xFF8DBBFF),
+        background = Color(0xFF101722), onBackground = Color(0xFFE8EEF9),
+        surface = Color(0xFF1B2736), onSurface = Color(0xFFE8EEF9),
+        surfaceVariant = Color(0xFF24354D), onSurfaceVariant = Color(0xFFE8EEF9)
     ) else lightColorScheme(
-        primary = Orange, onPrimary = Color.White, secondary = Navy, onSecondary = Color.White,
-        tertiary = Blue, background = Background, onBackground = Navy,
-        surface = CardSurface, onSurface = Navy, surfaceVariant = LightBlue
+        primary = Color(0xFFFF7A1A), onPrimary = Color.White, secondary = Color(0xFF09265F),
+        onSecondary = Color.White, tertiary = Color(0xFF1457A6),
+        background = Color(0xFFF4F7FC), onBackground = Color(0xFF09265F),
+        surface = Color.White, onSurface = Color(0xFF09265F),
+        surfaceVariant = Color(0xFFEAF2FC), onSurfaceVariant = Color(0xFF09265F)
     )
     MaterialTheme(colorScheme = appScheme) {
       CompositionLocalProvider(LocalDarkMode provides darkMode) {
