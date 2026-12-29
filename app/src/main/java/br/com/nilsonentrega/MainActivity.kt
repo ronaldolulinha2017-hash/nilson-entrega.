@@ -56,6 +56,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -904,6 +914,31 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
 }
 
 @Composable
+private fun catalogProductIcon(index: Int): ImageVector = when (index) {
+    0, 1, 2, 3, 4 -> Icons.Filled.WaterDrop
+    5 -> Icons.Filled.ElectricBolt
+    6 -> Icons.Filled.WaterDrop
+    7, 8 -> Icons.Filled.LocalFireDepartment
+    9 -> Icons.Filled.Whatshot
+    10 -> Icons.Filled.AcUnit
+    11, 13 -> Icons.Filled.Settings
+    else -> Icons.Filled.Build
+}
+
+private fun catalogIconTint(index: Int): Color = when (index) {
+    1, 3, 7, 8, 9 -> Color(0xFFE65353)
+    0, 2, 4, 5, 6 -> Color(0xFF1976D2)
+    10 -> Color(0xFF36A6D9)
+    else -> Color(0xFFDA922B)
+}
+
+private fun catalogIconBackground(index: Int): Color = when (index) {
+    1, 3, 7, 8, 9 -> Color(0xFFFFEEEE)
+    0, 2, 4, 5, 6 -> Color(0xFFEAF3FF)
+    10 -> Color(0xFFEAF8FF)
+    else -> Color(0xFFFFF5E5)
+}
+
 private fun OrdersScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { OrderRepository(context) }
@@ -1046,18 +1081,15 @@ private fun OrdersScreen(onBack: () -> Unit) {
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
-                            .background(Blue, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
+                            .size(58.dp)
+                            .background(catalogIconBackground(catalogItems.indexOf(item)), RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            item.first,
-                            color = Color.White,
-                            fontSize = if (item.first.length > 4) 10.sp else 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            maxLines = 1
+                        Icon(
+                            imageVector = catalogProductIcon(catalogItems.indexOf(item)),
+                            contentDescription = item.second,
+                            tint = catalogIconTint(catalogItems.indexOf(item)),
+                            modifier = Modifier.size(35.dp)
                         )
                     }
                     Spacer(Modifier.size(10.dp))
