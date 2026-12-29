@@ -396,6 +396,8 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
         }
 
         Spacer(Modifier.height(18.dp))
+        BackgroundOperationButton()
+        Spacer(Modifier.height(10.dp))
         Text("Visão geral", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1122,6 +1124,8 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         Spacer(Modifier.height(12.dp))
         DriverSupportChatSection(userName)
         Spacer(Modifier.height(12.dp))
+        BackgroundOperationButton()
+        Spacer(Modifier.height(10.dp))
         Text("GPS do turno", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(if (gpsActive) "Localização compartilhada com o administrador." else "Ative o GPS ao começar o turno. O serviço permanece ativo com uma notificação.", color = Muted, fontSize = 12.sp)
         Button(onClick = {
@@ -1250,5 +1254,26 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         }
         Spacer(Modifier.height(12.dp))
         Text("O GPS funciona enquanto o turno estiver ativo. Encerre o compartilhamento ao terminar o expediente. O mapa administrativo será conectado na próxima etapa.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun BackgroundOperationButton() {
+    val context = LocalContext.current
+    Button(
+        onClick = {
+            try {
+                val intent = Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + context.packageName)
+                )
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Permitir funcionamento em segundo plano")
     }
 }
