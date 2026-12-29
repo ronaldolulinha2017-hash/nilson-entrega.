@@ -14,8 +14,7 @@ service cloud.firestore {
 
     function isAssignedDriver() {
       return signedIn()
-        && resource.data.assignedDriverId == request.auth.uid
-        && resource.data.status == 'aguardando_aceite';
+        && resource.data.assignedDriverId == request.auth.uid;
     }
 
     match /users/{userId} {
@@ -41,15 +40,35 @@ service cloud.firestore {
       allow update: if isActiveAdmin()
         || (
           isAssignedDriver()
+          && resource.data.status == 'aguardando_aceite'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt'])
           && request.resource.data.status == 'aceita'
         )
         || (
           isAssignedDriver()
+          && resource.data.status == 'aguardando_aceite'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refusalReason', 'refusedAt'])
           && request.resource.data.status == 'recusada'
           && request.resource.data.refusalReason is string
           && request.resource.data.refusalReason.size() > 0
+        )
+        || (
+          isAssignedDriver()
+          && resource.data.status == 'aceita'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'startedAt'])
+          && request.resource.data.status == 'a_caminho'
+        )
+        || (
+          isAssignedDriver()
+          && resource.data.status == 'a_caminho'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paymentMethodFinal', 'amountReceived', 'changeDue', 'completedAt'])
+          && request.resource.data.status == 'concluida'
+          && request.resource.data.paymentMethodFinal is string
+          && request.resource.data.paymentMethodFinal.size() > 0
+          && request.resource.data.amountReceived is number
+          && request.resource.data.amountReceived >= resource.data.total
+          && request.resource.data.changeDue is number
+          && request.resource.data.changeDue >= 0
         );
 
       allow delete: if isActiveAdmin();
