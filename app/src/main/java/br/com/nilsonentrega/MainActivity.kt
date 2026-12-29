@@ -443,6 +443,14 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>, selectedDriverUid:
         mapView.onStart()
         mapView.onResume()
         mapView.getMapAsync { readyMap ->
+            readyMap.uiSettings.apply {
+                isScrollGesturesEnabled = true
+                isZoomGesturesEnabled = true
+                isRotateGesturesEnabled = false
+                isTiltGesturesEnabled = false
+                isDoubleTapGesturesEnabled = false
+                isQuickZoomGesturesEnabled = false
+            }
             readyMap.setStyle("https://tiles.openfreemap.org/styles/liberty") {
                 map = readyMap
                 styleReady = true
@@ -455,11 +463,11 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>, selectedDriverUid:
         }
     }
 
-    LaunchedEffect(drivers, map, styleReady, selectedDriverUid) {
+    LaunchedEffect(drivers, map, styleReady) {
         val currentMap = map
         if (currentMap != null && styleReady) {
-            val valid = drivers.filter { it.latitude != null && it.longitude != null }
             currentMap.clear()
+            val valid = drivers.filter { it.latitude != null && it.longitude != null }
             valid.forEach { driver ->
                 val point = LatLng(driver.latitude!!, driver.longitude!!)
                 currentMap.addMarker(
@@ -470,6 +478,18 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>, selectedDriverUid:
                         .snippet(if (driver.active) "GPS ativo" else "GPS inativo")
                 )
             }
+        }
+    }
+
+    LaunchedEffect(
+        map,
+        styleReady,
+        selectedDriverUid,
+        drivers.map { it.uid to (it.latitude != null && it.longitude != null) }
+    ) {
+        val currentMap = map
+        if (currentMap != null && styleReady) {
+            val valid = drivers.filter { it.latitude != null && it.longitude != null }
             if (valid.isNotEmpty()) {
                 val selected = valid.firstOrNull { it.uid == selectedDriverUid }
                 val centerLat = selected?.latitude ?: valid.mapNotNull { it.latitude }.average()
