@@ -76,20 +76,31 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Navy = Color(0xFF142B4A)
-private val Blue = Color(0xFF246BCE)
-private val Background = Color(0xFFF4F6FA)
-private val Muted = Color(0xFF687589)
+private val Navy = Color(0xFF09265F)
+private val Orange = Color(0xFFE85A00)
+private val Blue = Color(0xFF1457A6)
+private val LightBlue = Color(0xFFEAF2FC)
+private val Background = Color(0xFFF4F7FC)
+private val Muted = Color(0xFF63718A)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(9, 38, 95)
+        window.navigationBarColor = android.graphics.Color.rgb(9, 38, 95)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(
-                primary = Blue,
+                primary = Orange,
+                onPrimary = Color.White,
                 secondary = Navy,
+                onSecondary = Color.White,
+                tertiary = Blue,
                 background = Background,
-                surface = Color.White
+                onBackground = Navy,
+                surface = Color.White,
+                onSurface = Navy,
+                surfaceVariant = LightBlue,
+                outline = Color(0xFFD6E0EF)
             )) {
                 NilsonEntregaApp()
             }
@@ -192,8 +203,8 @@ private fun LoginScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("NILSON", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text("ENTREGA", color = Blue, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+        Text("NILSON", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Text("ENTREGA", color = Orange, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(28.dp))
         Text("Acesse sua conta", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
@@ -318,7 +329,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("NILSON ENTREGA", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 Text("Olá, $userName", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 Text("Painel administrativo", color = Muted, fontSize = 13.sp)
             }
