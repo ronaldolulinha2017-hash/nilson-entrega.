@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -75,9 +76,12 @@ fun NilsonEntregaApp() {
 
 @Composable
 private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
+    val context = LocalContext.current
+    val authRepository = remember { AuthRepository(context) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Entre com seu e-mail e senha cadastrados.") }
+    var isLoading by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -94,7 +98,8 @@ private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
             onValueChange = { email = it },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("E-mail") },
-            singleLine = true
+            singleLine = true,
+            enabled = !isLoading
         )
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -103,19 +108,33 @@ private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Senha") },
             singleLine = true,
+            enabled = !isLoading,
             visualTransformation = PasswordVisualTransformation()
         )
         Spacer(Modifier.height(14.dp))
         Button(
             onClick = {
-                message = if (email.isBlank() || password.isBlank()) {
-                    "Informe seu e-mail e sua senha."
+                if (email.isBlank() || password.isBlank()) {
+                    message = "Informe seu e-mail e sua senha."
                 } else {
-                    "A autenticação real depende da configuração do Firebase. Consulte docs/FIREBASE_SETUP.md."
+                    isLoading = true
+                    message = "Verificando seus dados..."
+                    authRepository.signIn(email, password) { result ->
+                        isLoading = false
+                        message = result.fold(
+                            onSuccess = {
+                                "Login autenticado! O próximo passo é validar seu perfil ADM ou entregador."
+                            },
+                            onFailure = { error ->
+                                error.localizedMessage ?: "Não foi possível entrar. Confira seus dados e tente novamente."
+                            }
+                        )
+                    }
                 }
             },
+            enabled = !isLoading,
             modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Entrar") }
+        ) { Text(if (isLoading) "Entrando..." else "Entrar") }
         Spacer(Modifier.height(12.dp))
         Text(message, color = Color.DarkGray, fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
