@@ -1390,13 +1390,40 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         }
         Text(message, color = Muted, fontSize = 12.sp)
         orders.forEach { order ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Muted, fontSize = 12.sp)
-                    Text(order.products, color = Navy, fontSize = 13.sp)
-                    Text("Total: R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 12.sp)
+            Card(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = CardSurface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("CLIENTE", color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Column(Modifier.fillMaxWidth().background(LightBlue, RoundedCornerShape(14.dp)).padding(13.dp)) {
+                        Text("ENDEREÇO DA ENTREGA", color = Blue, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    Column(Modifier.fillMaxWidth().background(Color(0xFFFFF2E8), RoundedCornerShape(14.dp)).padding(13.dp)) {
+                        Text("PEDIDO DO CLIENTE", color = Color(0xFFB65312), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(order.products, color = Color(0xFF71330C), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    Row(Modifier.fillMaxWidth().background(Color(0xFFE8F5EE), RoundedCornerShape(14.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("VALOR A COBRAR", color = Color(0xFF26734D), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("R$ ${"%.2f".format(order.total)}", color = Color(0xFF14633D), fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Pagamento", color = Muted, fontSize = 11.sp)
+                            Text(order.paymentMethod, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("STATUS: ${order.status.replace("_", " ").uppercase()}", color = Blue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     if (order.status == "aguardando_aceite") {
                         Spacer(Modifier.height(8.dp))
                         Button(
@@ -1442,15 +1469,29 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                                 loading = true
                                 repository.updateDeliveryProgress(order.id, "a_caminho") { result ->
                                     loading = false
-                                    result.onSuccess { message = "Rota iniciada."; refresh() }
-                                        .onFailure { message = it.localizedMessage ?: "Não foi possível iniciar a rota." }
+                                    result.onSuccess {
+                                        message = "Entrega iniciada. Abrindo navegação; sua localização continua sendo compartilhada com o administrador."
+                                        refresh()
+                                        try {
+                                            val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(order.address + " " + order.neighborhood)))
+                                            nav.setPackage("com.google.android.apps.maps")
+                                            context.startActivity(nav)
+                                        } catch (_: Exception) {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(order.address + " " + order.neighborhood))))
+                                            } catch (_: Exception) {
+                                                message = "Entrega iniciada. Não foi possível abrir o mapa neste aparelho."
+                                            }
+                                        }
+                                    }.onFailure { message = it.localizedMessage ?: "Não foi possível iniciar a rota." }
                                 }
                             },
                             enabled = !loading,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Iniciar rota") }
+                        ) { Text("INICIAR ENTREGA E ABRIR ROTA", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp) }
                     }
                     if (order.status == "a_caminho") {
+                        Text("GPS ativo: o Nilson Entrega continua compartilhando sua localização durante o trajeto.", color = Color(0xFF16864A), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Button(
                             onClick = {
                                 try {
@@ -1463,7 +1504,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Abrir rota no Google Maps") }
+                        ) { Text("ABRIR NAVEGAÇÃO", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
                         Button(
                             onClick = {
                                 loading = true
@@ -1475,7 +1516,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                             },
                             enabled = !loading,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("CHEGUEI AO LOCAL") }
+                        ) { Text("DAR CHEGADA", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
                     }
                     if (order.status == "chegada_local") {
                         Text("Chegada registrada no cliente", color = Color(0xFF16864A), fontWeight = FontWeight.Bold)
@@ -1516,7 +1557,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                             },
                             enabled = !loading,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Confirmar conclusão") }
+                        ) { Text("FINALIZAR ENTREGA", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
                     }
                     if (order.status == "concluida") {
                         Text("Concluída · ${order.paymentMethodFinal} · recebido R$ ${"%.2f".format(order.amountReceived)}", color = Color(0xFF188653), fontSize = 12.sp)
