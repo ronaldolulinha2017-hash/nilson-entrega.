@@ -5,6 +5,10 @@ import android.app.Activity
 import android.content.Context
 import android.location.Geocoder
 import java.util.Locale
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONObject
 import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -848,6 +852,56 @@ private fun TeamScreen(onBack: () -> Unit) {
 }
 
 
+
+private data class AddressSuggestion(
+    val display: String,
+    val neighborhood: String
+)
+
+private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
+    try {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=5&lang=pt")
+        connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "NilsonEntrega-Android")
+        }
+        if (connection.responseCode !in 200..299) return@withContext emptyList()
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val features = JSONObject(body).optJSONArray("features") ?: return@withContext emptyList()
+        val suggestions = mutableListOf<AddressSuggestion>()
+        for (index in 0 until features.length()) {
+            val properties = features.optJSONObject(index)?.optJSONObject("properties") ?: continue
+            val street = properties.optString("street").takeIf { it.isNotBlank() && it != "null" }
+            val number = properties.optString("housenumber").takeIf { it.isNotBlank() && it != "null" }
+            val name = properties.optString("name").takeIf { it.isNotBlank() && it != "null" }
+            val main = listOfNotNull(street ?: name, number).joinToString(", ")
+            if (main.isBlank()) continue
+            val neighborhood = listOf("district", "locality", "suburb")
+                .mapNotNull { key -> properties.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                .distinct().firstOrNull().orEmpty()
+            val city = listOf("city", "state")
+                .mapNotNull { key -> properties.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                .distinct()
+            val display = (listOf(main) + listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) + city)
+                .distinct().joinToString(" - ")
+            if (suggestions.none { it.display == display }) {
+                suggestions.add(AddressSuggestion(display, neighborhood))
+            }
+            if (suggestions.size == 5) break
+        }
+        suggestions
+    } catch (_: Exception) {
+        emptyList()
+    } finally {
+        connection?.disconnect()
+    }
+}
+
 @Composable
 private fun OrdersScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -856,6 +910,9 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var phone by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var neighborhood by remember { mutableStateOf("") }
+    var addressSuggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
+    var addressSearchLoading by remember { mutableStateOf(false) }
+    var addressWasSelected by remember { mutableStateOf(false) }
     var products by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf("Dinheiro") }
@@ -878,6 +935,18 @@ private fun OrdersScreen(onBack: () -> Unit) {
             }
         }
     }
+    LaunchedEffect(address, addressWasSelected) {
+        if (addressWasSelected || address.trim().length < 3) {
+            addressSuggestions = emptyList()
+            addressSearchLoading = false
+        } else {
+            delay(500)
+            addressSearchLoading = true
+            addressSuggestions = searchPhotonAddresses(address.trim())
+            addressSearchLoading = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         refresh()
         TeamRepository(context).loadMembers { result ->
@@ -900,7 +969,46 @@ private fun OrdersScreen(onBack: () -> Unit) {
         Text("Novo pedido", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(customer, { customer = it }, Modifier.fillMaxWidth(), label = { Text("Nome do cliente") }, singleLine = true)
         OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Telefone") }, singleLine = true)
-        OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Endereço completo") })
+        OutlinedTextField(
+            value = address,
+            onValueChange = {
+                address = it
+                addressWasSelected = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Endereço completo") },
+            placeholder = { Text("Digite rua, avenida ou CEP") },
+            singleLine = true
+        )
+        if (addressSearchLoading) {
+            Text("Buscando endereços...", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
+        }
+        if (addressSuggestions.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = CardSurface)
+            ) {
+                Column {
+                    addressSuggestions.forEach { suggestion ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    address = suggestion.display
+                                    if (suggestion.neighborhood.isNotBlank()) neighborhood = suggestion.neighborhood
+                                    addressWasSelected = true
+                                    addressSuggestions = emptyList()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("📍", modifier = Modifier.padding(end = 10.dp))
+                            Text(suggestion.display, color = Navy, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
         OutlinedTextField(neighborhood, { neighborhood = it }, Modifier.fillMaxWidth(), label = { Text("Bairro") }, singleLine = true)
         OutlinedTextField(products, { products = it }, Modifier.fillMaxWidth(), label = { Text("Produtos e quantidades") }, minLines = 2)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Valor total (ex.: 35,00)") }, singleLine = true)
@@ -919,6 +1027,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
                         loading = false
                         result.onSuccess {
                             customer = ""; phone = ""; address = ""; neighborhood = ""
+                            addressSuggestions = emptyList(); addressWasSelected = false
                             products = ""; total = ""; notes = ""
                             message = "Pedido salvo com sucesso."
                             refresh()
