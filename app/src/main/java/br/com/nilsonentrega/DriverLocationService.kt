@@ -24,6 +24,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class DriverLocationService : Service(), LocationListener {
     private lateinit var locationManager: LocationManager
     private var uid: String? = null
+    private var fineLocationAvailable: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -54,14 +55,20 @@ class DriverLocationService : Service(), LocationListener {
             return START_NOT_STICKY
         }
 
+        fineLocationAvailable = fine
         try {
-            if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000L, 3f, this)
-            }
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            val gpsEnabled = fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            if (gpsEnabled) {
+                // GPS preciso: solicita atualizações frequentes e sem distância mínima.
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0.5f, this)
+            } else if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                // Fallback para aparelhos sem GPS disponível ou com permissão aproximada.
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 5f, this)
             }
-            locationManager.getLastKnownLocation(if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER)?.let { onLocationChanged(it) }
+            val provider = if (gpsEnabled) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+            locationManager.getLastKnownLocation(provider)?.let { last ->
+                if (System.currentTimeMillis() - last.time <= 30_000L) onLocationChanged(last)
+            }
         } catch (_: SecurityException) {
             stopSelf()
         }
@@ -69,6 +76,11 @@ class DriverLocationService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        // Não publica posições GPS muito imprecisas; preserva a última posição útil.
+        if (location.hasAccuracy()) {
+            val maximumAccuracy = if (location.provider == LocationManager.GPS_PROVIDER) 50f else 120f
+            if (location.accuracy > maximumAccuracy) return
+        }
         val currentUid = uid ?: return
         val app = FirebaseApp.getApps(this).firstOrNull() ?: return
         FirebaseFirestore.getInstance(app).collection("driver_locations").document(currentUid).set(
