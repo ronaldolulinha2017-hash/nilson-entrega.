@@ -1,0 +1,13 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cada usuário autenticado pode consultar somente o próprio perfil.
+    // A criação e a alteração de funções/permissões ficam reservadas ao administrador
+    // pelo Firebase Console ou por um backend confiável.
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update, delete: if false;
+    }
+  }
+}
