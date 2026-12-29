@@ -446,7 +446,7 @@ private fun DriversLiveMap(
     val context = LocalContext.current
     val mapView = remember(context) {
         MapLibre.getInstance(context)
-        MapView(context).apply { setOnClickListener { onExpand() } }
+        MapView(context)
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
@@ -457,6 +457,10 @@ private fun DriversLiveMap(
         mapView.onStart()
         mapView.onResume()
         mapView.getMapAsync { readyMap ->
+            readyMap.addOnMapClickListener {
+                onExpand()
+                true
+            }
             readyMap.uiSettings.apply {
                 isScrollGesturesEnabled = true
                 isZoomGesturesEnabled = true
