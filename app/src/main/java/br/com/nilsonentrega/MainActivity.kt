@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
 import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URL
@@ -872,9 +874,25 @@ private data class AddressSuggestion(
     val longitude: Double
 )
 
-private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
+private fun currentAddressSearchLocation(context: Context): Location? {
+    val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarseGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    if (!fineGranted && !coarseGranted) return null
+    return try {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .filter { provider -> runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false) }
+            .mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+            .maxByOrNull { it.time }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private suspend fun searchPhotonAddresses(context: Context, query: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
     val cleanedQuery = query.trim()
     if (cleanedQuery.length < 3) return@withContext emptyList()
+    val searchLocation = currentAddressSearchLocation(context)
 
     fun valid(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
 
@@ -945,7 +963,7 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
     var photonConnection: HttpURLConnection? = null
     try {
         val encoded = URLEncoder.encode(cleanedQuery, "UTF-8")
-        val photonUrl = URL("https://photon.komoot.io/api/?q=$encoded&limit=8&lang=pt")
+        val photonUrl = URL("https://photon.komoot.io/api/?q=$encoded&limit=8&lang=pt" + (searchLocation?.let { "&lat=${it.latitude}&lon=${it.longitude}" } ?: ""))
         photonConnection = (photonUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
@@ -967,7 +985,11 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
     var fallbackConnection: HttpURLConnection? = null
     try {
         val encoded = URLEncoder.encode(cleanedQuery, "UTF-8")
-        val fallbackUrl = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=br&limit=5&q=$encoded")
+        val viewBox = searchLocation?.let {
+            val delta = 0.35
+            "&viewbox=${it.longitude - delta},${it.latitude + delta},${it.longitude + delta},${it.latitude - delta}&bounded=0"
+        }.orEmpty()
+        val fallbackUrl = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=br&limit=5&q=$encoded$viewBox")
         fallbackConnection = (fallbackUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
@@ -1079,7 +1101,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
             delay(1100)
             addressSearchLoading = true
             val typedQuery = address.trim()
-            val results = searchPhotonAddresses(typedQuery)
+            val results = searchPhotonAddresses(context, typedQuery)
             if (address.trim() == typedQuery && !addressWasSelected) {
                 addressSuggestions = results
             }
@@ -1115,7 +1137,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
             if (assignmentCoordinates == null) {
                 resolvingOrderLocation = true
                 val query = listOf(selectedOrder.address, selectedOrder.neighborhood).filter { it.isNotBlank() }.joinToString(", ")
-                val found = searchPhotonAddresses(query)
+                val found = searchPhotonAddresses(context, query)
                 assignmentCoordinates = found.firstOrNull()?.let { it.latitude to it.longitude }
                 resolvingOrderLocation = false
             }
