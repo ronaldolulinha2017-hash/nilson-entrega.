@@ -1,4 +1,4 @@
-const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -45,16 +45,8 @@ exports.notifySupportChatMessage = onDocumentCreated(
 
     const response = await getMessaging().sendEachForMulticast({
       tokens,
-      notification: { title, body },
-      data: { title, body, chatDriverUid: driverUid },
-      android: {
-        priority: "high",
-        notification: {
-          channelId: "chat_messages",
-          sound: "default",
-          priority: "max"
-        }
-      }
+      data: { title, body, chatDriverUid: driverUid, alertType: "chat" },
+      android: { priority: "high" }
     });
 
     const invalid = [];
@@ -74,3 +66,34 @@ exports.notifySupportChatMessage = onDocumentCreated(
     }
   }
 );
+
+
+exports.notifyAssignedDelivery = onDocumentUpdated("orders/{orderId}", async (event) => {
+  const before = event.data?.before.data();
+  const after = event.data?.after.data();
+  if (!before || !after) return;
+
+  const driverUid = after.assignedDriverId;
+  const newlyAssigned = driverUid
+    && driverUid !== before.assignedDriverId
+    && after.status === "aguardando_aceite";
+  if (!newlyAssigned) return;
+
+  const db = getFirestore();
+  const tokenDoc = await db.collection("device_tokens").doc(driverUid).get();
+  const token = tokenDoc.get("token");
+  if (!token) return;
+
+  const title = "NOVA ENTREGA DESIGNADA!";
+  const body = String(after.customerName || "Nova entrega") + " · " + String(after.address || "");
+  await getMessaging().send({
+    token,
+    data: {
+      title,
+      body: body.slice(0, 220),
+      alertType: "delivery",
+      orderId: event.params.orderId
+    },
+    android: { priority: "high" }
+  });
+});
