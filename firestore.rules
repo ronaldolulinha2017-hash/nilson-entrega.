@@ -23,6 +23,19 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+
+    match /driver_locations/{userId} {
+      allow read: if isActiveAdmin() || (signedIn() && request.auth.uid == userId);
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time
+        && (!('latitude' in request.resource.data) || request.resource.data.latitude is number)
+        && (!('longitude' in request.resource.data) || request.resource.data.longitude is number);
+      allow delete: if isActiveAdmin();
+    }
+
     match /orders/{orderId} {
       allow create: if isActiveAdmin()
         && request.resource.data.createdBy == request.auth.uid
