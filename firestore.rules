@@ -92,6 +92,16 @@ service cloud.firestore {
       allow update, delete: if isActiveAdmin();
     }
 
+    // Dias em que o entregador abriu o app enquanto tinha entrega em andamento.
+    match /delivery_usage_days/{userId}/days/{dayId} {
+      allow read: if isActiveAdmin() || (signedIn() && request.auth.uid == userId);
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.day == dayId
+        && request.resource.data.lastActiveAt == request.time;
+      allow delete: if isActiveAdmin();
+    }
+
     // Conversas privadas entre cada entregador e a administração.
     match /support_chats/{driverUid} {
       allow read: if isActiveAdmin() || (signedIn() && request.auth.uid == driverUid);
