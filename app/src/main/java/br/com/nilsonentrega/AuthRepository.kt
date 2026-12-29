@@ -4,6 +4,8 @@ import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.messaging.FirebaseMessaging
 
 data class UserProfile(
     val name: String,
@@ -52,6 +54,13 @@ class AuthRepository(context: Context) {
                                 "Perfil não encontrado, inativo ou sem função válida. Fale com o administrador."
                             )))
                         } else {
+                            FirebaseMessaging.getInstance(app).token
+                                .addOnSuccessListener { token ->
+                                    FirebaseFirestore.getInstance(app).collection("device_tokens").document(uid).set(
+                                        mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
+                                        com.google.firebase.firestore.SetOptions.merge()
+                                    )
+                                }
                             onResult(Result.success(UserProfile(name, role!!)))
                         }
                     }
