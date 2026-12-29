@@ -23,7 +23,8 @@ data class DeliveryOrder(
     val changeDue: Double,
     val addressLatitude: Double? = null,
     val addressLongitude: Double? = null,
-    val driverHidden: Boolean = false
+    val driverHidden: Boolean = false,
+    val assignedDriverId: String = ""
 )
 
 class OrderRepository(context: Context) {
@@ -57,7 +58,8 @@ class OrderRepository(context: Context) {
                         changeDue = doc.getDouble("changeDue") ?: 0.0,
                         addressLatitude = doc.getDouble("addressLatitude"),
                         addressLongitude = doc.getDouble("addressLongitude"),
-                        driverHidden = doc.getBoolean("driverHidden") == true
+                        driverHidden = doc.getBoolean("driverHidden") == true,
+                        assignedDriverId = doc.getString("assignedDriverId") ?: ""
                     )
                 }
                 onResult(Result.success(orders))
@@ -95,7 +97,8 @@ class OrderRepository(context: Context) {
                         changeDue = doc.getDouble("changeDue") ?: 0.0,
                         addressLatitude = doc.getDouble("addressLatitude"),
                         addressLongitude = doc.getDouble("addressLongitude"),
-                        driverHidden = doc.getBoolean("driverHidden") == true
+                        driverHidden = doc.getBoolean("driverHidden") == true,
+                        assignedDriverId = doc.getString("assignedDriverId") ?: ""
                     )
                 }.filterNot { it.driverHidden }.sortedBy { it.status }
                 onResult(Result.success(orders))
@@ -208,6 +211,28 @@ class OrderRepository(context: Context) {
                 "status" to "aguardando_aceite",
                 "assignedAt" to FieldValue.serverTimestamp(),
                 "driverHidden" to false
+            )
+        ).addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+    fun cancelOrder(orderId: String, onResult: (Result<Unit>) -> Unit) {
+        val database = db
+        val user = FirebaseAuth.getInstance(app ?: return onResult(Result.failure(
+            IllegalStateException("Firebase não está configurado.")
+        ))).currentUser
+        if (database == null || user == null) {
+            onResult(Result.failure(IllegalStateException("Faça login novamente.")))
+            return
+        }
+        database.collection("orders").document(orderId).update(
+            mapOf(
+                "status" to "cancelada",
+                "assignedDriverId" to "",
+                "assignedDriverName" to "",
+                "driverHidden" to false,
+                "cancelledAt" to FieldValue.serverTimestamp(),
+                "cancelledBy" to user.uid
             )
         ).addOnSuccessListener { onResult(Result.success(Unit)) }
             .addOnFailureListener { onResult(Result.failure(it)) }
