@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
@@ -154,6 +155,7 @@ fun NilsonEntregaApp() {
     var showExitDialog by remember { mutableStateOf(false) }
     var showBackgroundPrompt by remember { mutableStateOf(false) }
     var lastBackPress by remember { mutableStateOf(0L) }
+    var showDriverChat by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         delay(1800)
@@ -171,6 +173,8 @@ fun NilsonEntregaApp() {
     BackHandler {
         if (showExitDialog) {
             showExitDialog = false
+        } else if (showDriverChat) {
+            showDriverChat = false
         } else if (role == AppRole.TEAM || role == AppRole.ORDERS || role == AppRole.INVENTORY || role == AppRole.FINANCE || role == AppRole.MESSAGES || role == AppRole.SUPPORT_CHAT) {
             role = AppRole.ADMIN
         } else {
@@ -243,6 +247,7 @@ fun NilsonEntregaApp() {
     MaterialTheme(colorScheme = appScheme) {
       CompositionLocalProvider(LocalDarkMode provides darkMode) {
        Surface(modifier = Modifier.fillMaxSize(), color = Background) {
+        Box(modifier = Modifier.fillMaxSize()) {
         when (role) {
             AppRole.LOGIN -> LoginScreen(
                 initialEmail = savedEmail,
@@ -271,6 +276,24 @@ fun NilsonEntregaApp() {
             AppRole.DRIVER -> DriverHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
+            }
+        }
+        if (role == AppRole.DRIVER || (role != AppRole.LOGIN && role != AppRole.SUPPORT_CHAT)) {
+            FloatingChatBubble(isAdmin = role != AppRole.DRIVER, onClick = {
+                if (role == AppRole.DRIVER) showDriverChat = true else role = AppRole.SUPPORT_CHAT
+            })
+        }
+        if (showDriverChat && role == AppRole.DRIVER) {
+            Dialog(onDismissRequest = { showDriverChat = false }) {
+                Surface(Modifier.fillMaxWidth().heightIn(max = 650.dp), shape = RoundedCornerShape(22.dp), color = CardSurface) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Chat com administrador", color = Navy, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { showDriverChat = false }) { Text("Fechar") }
+                        }
+                        DriverSupportChatSection(userName)
+                    }
+                }
             }
         }
        }
