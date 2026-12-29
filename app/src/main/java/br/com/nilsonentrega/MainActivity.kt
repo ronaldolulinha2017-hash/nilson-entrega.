@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS, INVENTORY, FINANCE, MESSAGES }
+private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS, INVENTORY, FINANCE, MESSAGES, SUPPORT_CHAT }
 
 @Composable
 fun NilsonEntregaApp() {
@@ -152,7 +152,7 @@ fun NilsonEntregaApp() {
     BackHandler {
         if (showExitDialog) {
             showExitDialog = false
-        } else if (role == AppRole.TEAM || role == AppRole.ORDERS || role == AppRole.INVENTORY || role == AppRole.FINANCE || role == AppRole.MESSAGES) {
+        } else if (role == AppRole.TEAM || role == AppRole.ORDERS || role == AppRole.INVENTORY || role == AppRole.FINANCE || role == AppRole.MESSAGES || role == AppRole.SUPPORT_CHAT) {
             role = AppRole.ADMIN
         } else {
             val now = System.currentTimeMillis()
@@ -213,7 +213,7 @@ fun NilsonEntregaApp() {
                     }
                 }
             )
-            AppRole.ADMIN -> AdminHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }, onOpenInventory = { role = AppRole.INVENTORY }, onOpenFinance = { role = AppRole.FINANCE }, onOpenMessages = { role = AppRole.MESSAGES }) {
+            AppRole.ADMIN -> AdminHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }, onOpenInventory = { role = AppRole.INVENTORY }, onOpenFinance = { role = AppRole.FINANCE }, onOpenMessages = { role = AppRole.MESSAGES }, onOpenSupportChat = { role = AppRole.SUPPORT_CHAT }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
             }
@@ -222,6 +222,7 @@ fun NilsonEntregaApp() {
             AppRole.INVENTORY -> InventoryScreen(onBack = { role = AppRole.ADMIN })
             AppRole.FINANCE -> FinanceScreen(onBack = { role = AppRole.ADMIN })
             AppRole.MESSAGES -> MessagesScreen(userName, onBack = { role = AppRole.ADMIN })
+            AppRole.SUPPORT_CHAT -> SupportChatScreen(userName, onBack = { role = AppRole.ADMIN })
             AppRole.DRIVER -> DriverHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
@@ -290,7 +291,7 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onOpenInventory: () -> Unit, onOpenFinance: () -> Unit, onOpenMessages: () -> Unit, onBack: () -> Unit) {
+private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onOpenInventory: () -> Unit, onOpenFinance: () -> Unit, onOpenMessages: () -> Unit, onOpenSupportChat: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val locationRepository = remember { LiveLocationRepository(context) }
     var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
@@ -483,6 +484,8 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
         Button(onClick = onOpenFinance, modifier = Modifier.fillMaxWidth()) { Text("Financeiro · Caixa e despesas") }
         Spacer(Modifier.height(8.dp))
         Button(onClick = onOpenMessages, modifier = Modifier.fillMaxWidth()) { Text("Mensagens · Comunicar entregadores") }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenSupportChat, modifier = Modifier.fillMaxWidth()) { Text("Chat de suporte · Falar com entregadores") }
         Spacer(Modifier.height(12.dp))
         Button(onClick = onOpenTeam, modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Text("Abrir equipe e consultar cadastros")
@@ -1072,6 +1075,8 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         }
         Spacer(Modifier.height(16.dp))
         DriverMessagesSection()
+        Spacer(Modifier.height(12.dp))
+        DriverSupportChatSection(userName)
         Spacer(Modifier.height(12.dp))
         Text("GPS do turno", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(if (gpsActive) "Localização compartilhada com o administrador." else "Ative o GPS ao começar o turno. O serviço permanece ativo com uma notificação.", color = Muted, fontSize = 12.sp)
