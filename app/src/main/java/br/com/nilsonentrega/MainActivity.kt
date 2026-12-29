@@ -318,7 +318,14 @@ private fun TeamScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        TeamRepository(context).loadMembers { result ->
+            result.onSuccess { list ->
+                drivers = list.filter { it.active && (it.role == "driver" || it.role == "entregador") }
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -371,6 +378,8 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var payment by remember { mutableStateOf("Dinheiro") }
     var notes by remember { mutableStateOf("") }
     var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
+    var drivers by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    var assigningOrderId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("Carregando pedidos...") }
     var loading by remember { mutableStateOf(false) }
 
@@ -446,11 +455,47 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     Text(order.products, color = Navy, fontSize = 13.sp)
                     Text("R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
+                    if (order.status == "aguardando_atribuicao") {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { assigningOrderId = if (assigningOrderId == order.id) null else order.id },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (assigningOrderId == order.id) "Fechar seleção" else "Escolher entregador") }
+                        if (assigningOrderId == order.id) {
+                            if (drivers.isEmpty()) {
+                                Text("Nenhum entregador ativo cadastrado. Cadastre o perfil do entregador com função driver ou entregador para poder atribuir.", color = Muted, fontSize = 11.sp)
+                            } else {
+                                Text("Selecione quem fará esta entrega:", color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                drivers.forEach { driver ->
+                                    Button(
+                                        onClick = {
+                                            loading = true
+                                            message = "Atribuindo pedido para ${driver.name}..."
+                                            repository.assignOrder(order.id, driver.id, driver.name) { result ->
+                                                loading = false
+                                                result.onSuccess {
+                                                    assigningOrderId = null
+                                                    message = "Pedido atribuído a ${driver.name}. Aguardando aceite."
+                                                    refresh()
+                                                }.onFailure {
+                                                    message = it.localizedMessage ?: "Não foi possível atribuir o pedido."
+                                                }
+                                            }
+                                        },
+                                        enabled = !loading,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                                    ) { Text(driver.name) }
+                                }
+                            }
+                        }
+                    } else if (order.status == "aguardando_aceite") {
+                        Text("Entregador: pedido enviado para aceite.", color = Blue, fontSize = 11.sp)
+                    }
                 }
             }
         }
         Spacer(Modifier.height(16.dp))
-        Text("Nesta etapa o pedido fica salvo e listado. A escolha do entregador e o aceite serão adicionados na próxima etapa.", color = Muted, fontSize = 11.sp)
+        Text("A atribuição manual envia o pedido para o entregador selecionado. O aceite ou a recusa pelo entregador será ativado na próxima etapa.", color = Muted, fontSize = 11.sp)
     }
 }
 
