@@ -22,7 +22,8 @@ data class DeliveryOrder(
     val amountReceived: Double,
     val changeDue: Double,
     val addressLatitude: Double? = null,
-    val addressLongitude: Double? = null
+    val addressLongitude: Double? = null,
+    val driverHidden: Boolean = false
 )
 
 class OrderRepository(context: Context) {
@@ -55,7 +56,8 @@ class OrderRepository(context: Context) {
                         amountReceived = doc.getDouble("amountReceived") ?: 0.0,
                         changeDue = doc.getDouble("changeDue") ?: 0.0,
                         addressLatitude = doc.getDouble("addressLatitude"),
-                        addressLongitude = doc.getDouble("addressLongitude")
+                        addressLongitude = doc.getDouble("addressLongitude"),
+                        driverHidden = doc.getBoolean("driverHidden") == true
                     )
                 }
                 onResult(Result.success(orders))
@@ -129,9 +131,10 @@ class OrderRepository(context: Context) {
                             amountReceived = doc.getDouble("amountReceived") ?: 0.0,
                             changeDue = doc.getDouble("changeDue") ?: 0.0,
                         addressLatitude = doc.getDouble("addressLatitude"),
-                        addressLongitude = doc.getDouble("addressLongitude")
+                        addressLongitude = doc.getDouble("addressLongitude"),
+                            driverHidden = doc.getBoolean("driverHidden") == true
                         )
-                    }.sortedBy { it.status }
+                    }.filterNot { it.driverHidden }.sortedBy { it.status }
                     onResult(Result.success(orders))
                 }
             }
@@ -202,7 +205,26 @@ class OrderRepository(context: Context) {
                 "assignedDriverId" to driverId,
                 "assignedDriverName" to driverName,
                 "status" to "aguardando_aceite",
-                "assignedAt" to FieldValue.serverTimestamp()
+                "assignedAt" to FieldValue.serverTimestamp(),
+                "driverHidden" to false
+            )
+        ).addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+    fun setDriverOrderVisibility(orderId: String, visible: Boolean, onResult: (Result<Unit>) -> Unit) {
+        val database = db
+        val user = FirebaseAuth.getInstance(app ?: return onResult(Result.failure(
+            IllegalStateException("Firebase não está configurado.")
+        ))).currentUser
+        if (database == null || user == null) {
+            onResult(Result.failure(IllegalStateException("Faça login novamente.")))
+            return
+        }
+        database.collection("orders").document(orderId).update(
+            mapOf(
+                "driverHidden" to !visible,
+                "driverVisibilityUpdatedAt" to FieldValue.serverTimestamp()
             )
         ).addOnSuccessListener { onResult(Result.success(Unit)) }
             .addOnFailureListener { onResult(Result.failure(it)) }
