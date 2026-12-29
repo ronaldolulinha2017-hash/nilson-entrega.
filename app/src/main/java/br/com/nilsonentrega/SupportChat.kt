@@ -27,6 +27,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatSupportMessageDate(timestamp: Long): String {
+    if (timestamp <= 0L) return "Registrando data..."
+    return SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date(timestamp))
+}
 
 data class SupportConversation(
     val driverUid: String,
@@ -155,6 +163,7 @@ fun DriverSupportChatSection(driverName: String) {
                         ) {
                             Text(if (mine) "Você" else "Administrador", color = Blue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             Text(item.body, color = Navy, fontSize = 13.sp)
+                            Text(formatSupportMessageDate(item.createdAt), color = Muted, fontSize = 9.sp)
                         }
                     }
                 }
@@ -240,6 +249,7 @@ fun SupportChatScreen(adminName: String, onBack: () -> Unit) {
                                 Column(Modifier.padding(vertical = 3.dp).background(if (mine) LightBlue else Background, RoundedCornerShape(12.dp)).padding(10.dp).widthIn(max = 280.dp)) {
                                     Text(if (mine) "Você" else selected!!.driverName, color = Blue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     Text(item.body, color = Navy, fontSize = 13.sp)
+                                    Text(formatSupportMessageDate(item.createdAt), color = Muted, fontSize = 9.sp)
                                 }
                             }
                         }
