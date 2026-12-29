@@ -1093,6 +1093,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var deleteConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
     var driverVisibilityConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
+    var cancelConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
 
     fun refresh() {
         message = "Atualizando pedidos..."
@@ -1351,6 +1352,12 @@ private fun OrdersScreen(onBack: () -> Unit) {
                             Text(if (order.driverHidden) "Mostrar novamente ao entregador" else "Retirar da tela do entregador")
                         }
                     }
+                    if (order.assignedDriverName.isNotBlank() && order.status !in listOf("concluida", "cancelada", "recusada")) {
+                        Button(onClick = { assigningOrderId = if (assigningOrderId == order.id) null else order.id }, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 5.dp)) {
+                            Text(if (assigningOrderId == order.id) "Fechar transferência" else "Transferir para outro entregador")
+                        }
+                        Button(onClick = { cancelConfirmation = order }, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Cancelar entrega") }
+                    }
                     if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
                     if (order.status.lowercase() in listOf("recusada", "cancelada", "cancelado", "cancelada pelo cliente", "cancelado pelo cliente")) {
                         Spacer(Modifier.height(8.dp))
@@ -1363,12 +1370,14 @@ private fun OrdersScreen(onBack: () -> Unit) {
                         Text("Pagamento recebido: ${order.paymentMethodFinal} · R$ ${"%.2f".format(order.amountReceived)}", color = Blue, fontSize = 12.sp)
                         if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
                     }
-                    if (order.status == "aguardando_atribuicao") {
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { assigningOrderId = if (assigningOrderId == order.id) null else order.id },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (assigningOrderId == order.id) "Fechar seleção" else "Escolher entregador") }
+                    if (order.status == "aguardando_atribuicao" || (order.assignedDriverName.isNotBlank() && order.status !in listOf("concluida", "cancelada", "recusada"))) {
+                        if (order.assignedDriverName.isBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { assigningOrderId = if (assigningOrderId == order.id) null else order.id },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (assigningOrderId == order.id) "Fechar seleção" else "Escolher entregador") }
+                        }
                         if (assigningOrderId == order.id) {
                             Text("Entregadores por proximidade (distância aproximada em linha reta):", color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Text(liveLocationMessage, color = Muted, fontSize = 11.sp)
@@ -1384,7 +1393,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
                                     val lat = gps?.latitude
                                     val lon = gps?.longitude
                                     val updated = gps?.updatedAtMillis
-                                    if (gps?.active != true || lat == null || lon == null || updated == null || nowMillis - updated > 180_000L) null
+                                    if (driver.id == order.assignedDriverId || gps?.active != true || lat == null || lon == null || updated == null || nowMillis - updated > 180_000L) null
                                     else driver to distanceBetweenMeters(target!!.first, target.second, lat, lon)
                                 }.sortedBy { it.second }
                                 if (rankedDrivers.isEmpty()) {
@@ -1401,7 +1410,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
                                                     loading = false
                                                     result.onSuccess {
                                                         assigningOrderId = null
-                                                        message = "Pedido atribuído a ${driver.name}. Aguardando aceite."
+                                                        message = if (order.assignedDriverName.isNotBlank()) "Entrega transferida para ${driver.name}. Aguardando aceite." else "Pedido atribuído a ${driver.name}. Aguardando aceite."
                                                         refresh()
                                                     }.onFailure {
                                                         message = it.localizedMessage ?: "Não foi possível atribuir o pedido."
@@ -1426,6 +1435,35 @@ private fun OrdersScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text("A atribuição manual envia o pedido para o entregador selecionado. O aceite ou a recusa pelo entregador será ativado na próxima etapa.", color = Muted, fontSize = 11.sp)
     }
+    cancelConfirmation?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { cancelConfirmation = null },
+            title = { Text("Cancelar entrega?") },
+            text = {
+                Text("A entrega de ${selected.customerName} será marcada como cancelada e retirada da tela de ${selected.assignedDriverName}. O entregador ficará livre para receber outra entrega. O registro continuará no painel administrativo.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    loading = true
+                    repository.cancelOrder(selected.id) { result ->
+                        loading = false
+                        result.onSuccess {
+                            cancelConfirmation = null
+                            assigningOrderId = null
+                            message = "Entrega cancelada. O entregador foi liberado."
+                            refresh()
+                        }.onFailure { error ->
+                            message = error.localizedMessage ?: "Não foi possível cancelar a entrega."
+                        }
+                    }
+                }, enabled = !loading) { Text("Confirmar cancelamento") }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelConfirmation = null }) { Text("Voltar") }
+            }
+        )
+    }
+
     driverVisibilityConfirmation?.let { selected ->
         AlertDialog(
             onDismissRequest = { driverVisibilityConfirmation = null },
