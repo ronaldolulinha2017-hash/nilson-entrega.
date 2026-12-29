@@ -49,6 +49,23 @@ class OrderRepository(context: Context) {
             .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
+    fun assignOrder(orderId: String, driverId: String, driverName: String, onResult: (Result<Unit>) -> Unit) {
+        val database = db
+        if (database == null) {
+            onResult(Result.failure(IllegalStateException("Firebase não está configurado.")))
+            return
+        }
+        database.collection("orders").document(orderId).update(
+            mapOf(
+                "assignedDriverId" to driverId,
+                "assignedDriverName" to driverName,
+                "status" to "aguardando_aceite",
+                "assignedAt" to FieldValue.serverTimestamp()
+            )
+        ).addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun createOrder(
         customerName: String,
         phone: String,
