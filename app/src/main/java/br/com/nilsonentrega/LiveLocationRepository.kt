@@ -41,10 +41,13 @@ class LiveLocationRepository(context: Context) {
                     val drivers = locations.documents.map { doc ->
                         val profile = profiles[doc.id]
                         val role = profile?.getString("role").orEmpty()
+                        val accountActive = profile?.getBoolean("active") == true
                         LiveDriverLocation(
                             uid = doc.id,
                             name = profile?.getString("name") ?: "Entregador",
-                            active = doc.getBoolean("active") == true,
+                            // A conta desativada no cadastro nunca pode aparecer como GPS ativo,
+                            // mesmo que exista um documento antigo em driver_locations.
+                            active = accountActive && doc.getBoolean("active") == true,
                             latitude = doc.getDouble("latitude"),
                             longitude = doc.getDouble("longitude"),
                             accuracy = doc.getDouble("accuracy"),
