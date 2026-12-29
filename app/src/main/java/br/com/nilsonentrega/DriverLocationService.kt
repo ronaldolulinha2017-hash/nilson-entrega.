@@ -56,10 +56,10 @@ class DriverLocationService : Service(), LocationListener {
 
         try {
             if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 15000L, 10f, this)
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000L, 3f, this)
             }
             if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20000L, 20f, this)
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 5f, this)
             }
             locationManager.getLastKnownLocation(if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER)?.let { onLocationChanged(it) }
         } catch (_: SecurityException) {
