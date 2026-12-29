@@ -19,9 +19,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -55,25 +56,29 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppRole { SELECTION, ADMIN, DRIVER }
+private enum class AppRole { LOGIN, ADMIN, DRIVER }
 
 @Composable
 fun NilsonEntregaApp() {
-    var role by remember { mutableStateOf(AppRole.SELECTION) }
+    var role by remember { mutableStateOf(AppRole.LOGIN) }
     Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         when (role) {
-            AppRole.SELECTION -> RoleSelection(
-                onAdmin = { role = AppRole.ADMIN },
-                onDriver = { role = AppRole.DRIVER }
+            AppRole.LOGIN -> LoginScreen(
+                onAdminDemo = { role = AppRole.ADMIN },
+                onDriverDemo = { role = AppRole.DRIVER }
             )
-            AppRole.ADMIN -> AdminHome(onBack = { role = AppRole.SELECTION })
-            AppRole.DRIVER -> DriverHome(onBack = { role = AppRole.SELECTION })
+            AppRole.ADMIN -> AdminHome(onBack = { role = AppRole.LOGIN })
+            AppRole.DRIVER -> DriverHome(onBack = { role = AppRole.LOGIN })
         }
     }
 }
 
 @Composable
-private fun RoleSelection(onAdmin: () -> Unit, onDriver: () -> Unit) {
+private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("Entre com seu e-mail e senha cadastrados.") }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -81,20 +86,44 @@ private fun RoleSelection(onAdmin: () -> Unit, onDriver: () -> Unit) {
     ) {
         Text("NILSON", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text("ENTREGA", color = Blue, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(8.dp))
-        Text("Gestão de entregas, estoque e equipe", color = Color.DarkGray)
-        Spacer(Modifier.height(36.dp))
-        Text("Como deseja acessar?", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(18.dp))
-        Button(onClick = onAdmin, modifier = Modifier.fillMaxWidth().height(54.dp)) {
-            Text("Acessar como ADM")
-        }
+        Spacer(Modifier.height(28.dp))
+        Text("Acesse sua conta", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("E-mail") },
+            singleLine = true
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Senha") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation()
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = {
+                message = if (email.isBlank() || password.isBlank()) {
+                    "Informe seu e-mail e sua senha."
+                } else {
+                    "A autenticação real depende da configuração do Firebase. Consulte docs/FIREBASE_SETUP.md."
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp)
+        ) { Text("Entrar") }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onDriver, modifier = Modifier.fillMaxWidth().height(54.dp)) {
-            Text("Acessar como entregador")
+        Text(message, color = Color.DarkGray, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("Prévia visual (não é login real)", color = Color.Gray, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onAdminDemo) { Text("Prévia ADM") }
+            OutlinedButton(onClick = onDriverDemo) { Text("Prévia entregador") }
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Versão inicial de desenvolvimento", color = Color.Gray, fontSize = 12.sp)
     }
 }
 
@@ -119,7 +148,7 @@ private fun AdminHome(onBack: () -> Unit) {
             Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("MAPA", color = Navy, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("A integração do mapa e GPS será adicionada na próxima etapa.", color = Color.DarkGray)
+                    Text("O mapa e o GPS serão conectados na próxima etapa.", color = Color.DarkGray)
                 }
             }
         }
@@ -155,7 +184,7 @@ private fun DriverHome(onBack: () -> Unit) {
     ) {
         Text("Área do entregador", color = Navy, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        Text("Aqui ficarão suas entregas, seu estoque do veículo e o fechamento do turno.")
+        Text("Aqui ficarão suas entregas, estoque do veículo e fechamento do turno.")
         Spacer(Modifier.height(24.dp))
         Button(onClick = onBack) { Text("Voltar") }
     }
