@@ -8,6 +8,7 @@ import java.util.Locale
 import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
@@ -727,14 +728,16 @@ private fun TeamScreen(onBack: () -> Unit) {
 
     DisposableEffect(repository) {
         var firstSnapshot = true
+        val seenOrderIds = mutableSetOf<String>()
         val registration = repository.listenAssignedOrders { result ->
             result.onSuccess { assigned ->
                 orders = assigned
                 message = "${assigned.size} entrega(s) atribuída(s)."
                 if (firstSnapshot) {
+                    seenOrderIds.addAll(assigned.map { it.id })
                     firstSnapshot = false
                 } else {
-                    assigned.filter { it.status == "aguardando_aceite" }.forEach { order ->
+                    assigned.filter { it.status == "aguardando_aceite" && seenOrderIds.add(it.id) }.forEach { order ->
                         DeliveryNotifications.show(context, order.id, order.customerName, order.address)
                     }
                 }
@@ -743,6 +746,20 @@ private fun TeamScreen(onBack: () -> Unit) {
             }
         }
         onDispose { registration?.remove() }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2500)
+            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if ((!fine && !coarse) || !deviceLocationEnabled()) {
+                locationReady = false
+                gpsActive = false
+                context.stopService(Intent(context, DriverLocationService::class.java))
+                message = "Localização desligada. Ative novamente para continuar usando o aplicativo."
+            }
+        }
     }
 
     if (!locationReady) {
