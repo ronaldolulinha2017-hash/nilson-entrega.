@@ -18,7 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,23 +60,40 @@ private enum class AppRole { LOGIN, ADMIN, DRIVER }
 
 @Composable
 fun NilsonEntregaApp() {
+    val context = LocalContext.current
+    val authRepository = remember { AuthRepository(context) }
     var role by remember { mutableStateOf(AppRole.LOGIN) }
+    var userName by remember { mutableStateOf("") }
+
     Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         when (role) {
             AppRole.LOGIN -> LoginScreen(
-                onAdminDemo = { role = AppRole.ADMIN },
-                onDriverDemo = { role = AppRole.DRIVER }
+                onLogin = { email, password, onResult ->
+                    authRepository.signIn(email, password) { result ->
+                        result.onSuccess { profile ->
+                            userName = profile.name
+                            role = if (profile.role == "admin") AppRole.ADMIN else AppRole.DRIVER
+                        }
+                        onResult(result.map { Unit })
+                    }
+                }
             )
-            AppRole.ADMIN -> AdminHome(onBack = { role = AppRole.LOGIN })
-            AppRole.DRIVER -> DriverHome(onBack = { role = AppRole.LOGIN })
+            AppRole.ADMIN -> AdminHome(userName) {
+                authRepository.signOut()
+                role = AppRole.LOGIN
+            }
+            AppRole.DRIVER -> DriverHome(userName) {
+                authRepository.signOut()
+                role = AppRole.LOGIN
+            }
         }
     }
 }
 
 @Composable
-private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
-    val context = LocalContext.current
-    val authRepository = remember { AuthRepository(context) }
+private fun LoginScreen(
+    onLogin: (String, String, ((Result<Unit>) -> Unit) -> Unit)
+) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Entre com seu e-mail e senha cadastrados.") }
@@ -94,21 +110,15 @@ private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
         Text("Acesse sua conta", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("E-mail") },
-            singleLine = true,
-            enabled = !isLoading
+            value = email, onValueChange = { email = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("E-mail") },
+            singleLine = true, enabled = !isLoading
         )
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Senha") },
-            singleLine = true,
-            enabled = !isLoading,
+            value = password, onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Senha") },
+            singleLine = true, enabled = !isLoading,
             visualTransformation = PasswordVisualTransformation()
         )
         Spacer(Modifier.height(14.dp))
@@ -118,16 +128,12 @@ private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
                     message = "Informe seu e-mail e sua senha."
                 } else {
                     isLoading = true
-                    message = "Verificando seus dados..."
-                    authRepository.signIn(email, password) { result ->
+                    message = "Verificando conta e perfil..."
+                    onLogin(email, password) { result ->
                         isLoading = false
                         message = result.fold(
-                            onSuccess = {
-                                "Login autenticado! O próximo passo é validar seu perfil ADM ou entregador."
-                            },
-                            onFailure = { error ->
-                                error.localizedMessage ?: "Não foi possível entrar. Confira seus dados e tente novamente."
-                            }
+                            onSuccess = { "Acesso autorizado." },
+                            onFailure = { it.localizedMessage ?: "Não foi possível entrar." }
                         )
                     }
                 }
@@ -137,24 +143,18 @@ private fun LoginScreen(onAdminDemo: () -> Unit, onDriverDemo: () -> Unit) {
         ) { Text(if (isLoading) "Entrando..." else "Entrar") }
         Spacer(Modifier.height(12.dp))
         Text(message, color = Color.DarkGray, fontSize = 12.sp)
-        Spacer(Modifier.height(18.dp))
-        Text("Prévia visual (não é login real)", color = Color.Gray, fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onAdminDemo) { Text("Prévia ADM") }
-            OutlinedButton(onClick = onDriverDemo) { Text("Prévia entregador") }
-        }
     }
 }
 
 @Composable
-private fun AdminHome(onBack: () -> Unit) {
+private fun AdminHome(userName: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Nilson Entrega", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Painel administrativo", color = Color.Gray)
+                Text("Olá, $userName · Painel administrativo", color = Color.Gray)
             }
-            OutlinedButton(onClick = onBack) { Text("Sair") }
+            Button(onClick = onBack) { Text("Sair") }
         }
         Spacer(Modifier.height(18.dp))
         Text("Mapa dos entregadores", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -195,7 +195,7 @@ private fun DriverStatus(name: String, status: String) {
 }
 
 @Composable
-private fun DriverHome(onBack: () -> Unit) {
+private fun DriverHome(userName: String, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -203,8 +203,9 @@ private fun DriverHome(onBack: () -> Unit) {
     ) {
         Text("Área do entregador", color = Navy, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
+        Text("Olá, $userName")
         Text("Aqui ficarão suas entregas, estoque do veículo e fechamento do turno.")
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onBack) { Text("Voltar") }
+        Button(onClick = onBack) { Text("Sair") }
     }
 }
