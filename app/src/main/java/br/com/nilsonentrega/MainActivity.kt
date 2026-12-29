@@ -301,6 +301,7 @@ fun NilsonEntregaApp() {
       }
     }
 }
+}
 
 @Composable
 private fun LoginScreen(
