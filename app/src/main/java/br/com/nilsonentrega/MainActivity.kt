@@ -153,6 +153,15 @@ fun NilsonEntregaApp() {
     var showExitDialog by remember { mutableStateOf(false) }
     var lastBackPress by remember { mutableStateOf(0L) }
 
+    LaunchedEffect(Unit) {
+        authRepository.restoreSession { result ->
+            result?.onSuccess { profile ->
+                userName = profile.name
+                role = if (profile.role == "admin") AppRole.ADMIN else AppRole.DRIVER
+            }
+        }
+    }
+
     BackHandler {
         if (showExitDialog) {
             showExitDialog = false
@@ -795,6 +804,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var assigningOrderId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("Carregando pedidos...") }
     var loading by remember { mutableStateOf(false) }
+    var deleteConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
 
     fun refresh() {
         message = "Atualizando pedidos..."
@@ -877,6 +887,13 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
                     if (order.assignedDriverName.isNotBlank()) Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
                     if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
+                    if (order.status.lowercase() in listOf("recusada", "cancelada", "cancelado", "cancelada pelo cliente", "cancelado pelo cliente")) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { deleteConfirmation = order },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Apagar entrega recusada / cancelada") }
+                    }
                     if (order.status == "concluida") {
                         Text("Pagamento recebido: ${order.paymentMethodFinal} · R$ ${"%.2f".format(order.amountReceived)}", color = Blue, fontSize = 12.sp)
                         if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
@@ -922,6 +939,29 @@ private fun OrdersScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text("A atribuição manual envia o pedido para o entregador selecionado. O aceite ou a recusa pelo entregador será ativado na próxima etapa.", color = Muted, fontSize = 11.sp)
+    }
+    deleteConfirmation?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmation = null },
+            title = { Text("Apagar esta entrega?") },
+            text = { Text("A entrega de ${selected.customerName} será excluída permanentemente do gerenciador.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    loading = true
+                    repository.deleteOrder(selected.id) { result ->
+                        loading = false
+                        result.onSuccess {
+                            deleteConfirmation = null
+                            message = "Entrega apagada."
+                            refresh()
+                        }.onFailure { error ->
+                            message = error.localizedMessage ?: "Não foi possível apagar a entrega."
+                        }
+                    }
+                }, enabled = !loading) { Text("Apagar") }
+            },
+            dismissButton = { TextButton(onClick = { deleteConfirmation = null }) { Text("Cancelar") } }
+        )
     }
 }
 
