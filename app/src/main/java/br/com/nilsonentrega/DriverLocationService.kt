@@ -58,16 +58,23 @@ class DriverLocationService : Service(), LocationListener {
         fineLocationAvailable = fine
         try {
             val gpsEnabled = fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            val networkEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
             if (gpsEnabled) {
-                // GPS preciso: solicita atualizações frequentes e sem distância mínima.
+                // Mantém o GPS de alta precisão ativo.
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0.5f, this)
-            } else if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                // Fallback para aparelhos sem GPS disponível ou com permissão aproximada.
+            }
+            if (networkEnabled) {
+                // Rede também fica ativa como apoio quando o GPS demora a obter sinal (ex.: dentro de prédios).
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 5f, this)
             }
-            val provider = if (gpsEnabled) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
-            locationManager.getLastKnownLocation(provider)?.let { last ->
-                if (System.currentTimeMillis() - last.time <= 30_000L) onLocationChanged(last)
+            val providers = listOfNotNull(
+                if (gpsEnabled) LocationManager.GPS_PROVIDER else null,
+                if (networkEnabled) LocationManager.NETWORK_PROVIDER else null
+            )
+            providers.forEach { provider ->
+                locationManager.getLastKnownLocation(provider)?.let { last ->
+                    if (System.currentTimeMillis() - last.time <= 30_000L) onLocationChanged(last)
+                }
             }
         } catch (_: SecurityException) {
             stopSelf()
