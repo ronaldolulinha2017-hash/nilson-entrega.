@@ -3,6 +3,11 @@ package br.com.nilsonentrega
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.location.Geocoder
+import java.util.Locale
+import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
@@ -58,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -235,6 +241,54 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
     var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
     var locationMessage by remember { mutableStateOf("Conectando ao acompanhamento GPS...") }
     var selectedDriverUid by remember { mutableStateOf<String?>(null) }
+    val driverAddresses = remember { mutableStateMapOf<String, String>() }
+    val lastAddressLookup = remember { mutableMapOf<String, Pair<Pair<Double, Double>, Long>>() }
+
+    LaunchedEffect(liveDrivers) {
+        for (driver in liveDrivers) {
+            val lat = driver.latitude ?: continue
+            val lon = driver.longitude ?: continue
+            val now = System.currentTimeMillis()
+            val previous = lastAddressLookup[driver.uid]
+            val movedMeters = if (previous == null) Double.POSITIVE_INFINITY else {
+                val lat1 = Math.toRadians(previous.first.first)
+                val lat2 = Math.toRadians(lat)
+                val dLat = lat2 - lat1
+                val dLon = Math.toRadians(lon - previous.first.second)
+                val a = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
+                6371000.0 * 2 * atan2(sqrt(a), sqrt(1 - a))
+            }
+            val dueForRefresh = previous == null || movedMeters >= 100.0 || now - previous.second >= 180_000L
+            if (!dueForRefresh) continue
+
+            lastAddressLookup[driver.uid] = (lat to lon) to now
+            driverAddresses[driver.uid] = "Consultando endereço aproximado..."
+            val addressText = withContext(Dispatchers.IO) {
+                try {
+                    if (!Geocoder.isPresent()) return@withContext "Endereço não disponível neste aparelho."
+                    @Suppress("DEPRECATION")
+                    val results = Geocoder(context, Locale("pt", "BR")).getFromLocation(lat, lon, 1)
+                    val address = results?.firstOrNull()
+                        ?: return@withContext "Endereço não identificado nesta localização."
+                    val street = address.thoroughfare ?: address.featureName
+                    val number = address.subThoroughfare
+                    val neighborhood = address.subLocality ?: address.locality
+                    val main = listOfNotNull(street, number).filter { it.isNotBlank() }.joinToString(", ")
+                    val details = listOfNotNull(neighborhood, address.locality)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    when {
+                        main.isNotBlank() && details.isNotBlank() -> "$main · $details"
+                        main.isNotBlank() -> main
+                        details.isNotBlank() -> details
+                        else -> "Endereço não identificado nesta localização."
+                    }
+                } catch (_: Exception) {
+                    "Não foi possível consultar o endereço agora."
+                }
+            }
+            driverAddresses[driver.uid] = addressText
+        }
+    }
 
     DisposableEffect(locationRepository) {
         val registration = locationRepository.listen { result ->
@@ -327,6 +381,12 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
                         }
                         if (driver.latitude != null && driver.longitude != null) {
                             Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Endereço aproximado: ${driverAddresses[driver.uid] ?: "Aguardando consulta..."}",
+                                color = Blue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                             Text(
                                 "Lat: ${"%.5f".format(driver.latitude)} · Long: ${"%.5f".format(driver.longitude)}",
                                 color = Muted,
