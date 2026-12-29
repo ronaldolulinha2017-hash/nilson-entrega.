@@ -93,6 +93,42 @@ class OrderRepository(context: Context) {
             }.addOnFailureListener { onResult(Result.failure(it)) }
     }
 
+
+    fun listenAssignedOrders(onResult: (Result<List<DeliveryOrder>>) -> Unit): com.google.firebase.firestore.ListenerRegistration? {
+        val database = db
+        val uid = FirebaseAuth.getInstance(app ?: return null).currentUser?.uid ?: return null
+        if (database == null) {
+            onResult(Result.failure(IllegalStateException("Firebase não está configurado.")))
+            return null
+        }
+        return database.collection("orders").whereEqualTo("assignedDriverId", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onResult(Result.failure(error))
+                } else if (snapshot != null) {
+                    val orders = snapshot.documents.map { doc ->
+                        DeliveryOrder(
+                            id = doc.id,
+                            customerName = doc.getString("customerName") ?: "Cliente",
+                            phone = doc.getString("phone") ?: "",
+                            address = doc.getString("address") ?: "",
+                            neighborhood = doc.getString("neighborhood") ?: "",
+                            products = doc.getString("products") ?: "",
+                            total = doc.getDouble("total") ?: 0.0,
+                            paymentMethod = doc.getString("paymentMethod") ?: "Não informado",
+                            status = doc.getString("status") ?: "novo",
+                            assignedDriverName = doc.getString("assignedDriverName") ?: "",
+                            refusalReason = doc.getString("refusalReason") ?: "",
+                            paymentMethodFinal = doc.getString("paymentMethodFinal") ?: "",
+                            amountReceived = doc.getDouble("amountReceived") ?: 0.0,
+                            changeDue = doc.getDouble("changeDue") ?: 0.0
+                        )
+                    }.sortedBy { it.status }
+                    onResult(Result.success(orders))
+                }
+            }
+    }
+
     fun respondToOrder(orderId: String, accepted: Boolean, reason: String, onResult: (Result<Unit>) -> Unit) {
         val database = db
         if (database == null || FirebaseAuth.getInstance(app!!).currentUser == null) {
