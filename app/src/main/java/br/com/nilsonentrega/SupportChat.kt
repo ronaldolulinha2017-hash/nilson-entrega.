@@ -2,6 +2,12 @@ package br.com.nilsonentrega
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -251,6 +257,81 @@ fun SupportChatScreen(adminName: String, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (sending) "Enviando..." else "Enviar resposta") }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun FloatingChatBubble(isAdmin: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val uid = remember { FirebaseAuth.getInstance(FirebaseApp.getInstance()).currentUser?.uid.orEmpty() }
+    var unread by remember { mutableIntStateOf(0) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    val repo = remember { SupportChatRepository(context) }
+
+    DisposableEffect(uid, isAdmin) {
+        var messageListeners = mutableListOf<ListenerRegistration>()
+        var conversationListener: ListenerRegistration? = null
+        if (isAdmin) {
+            conversationListener = repo.listenConversations { result ->
+                result.onSuccess { conversations ->
+                    messageListeners.forEach { it.remove() }
+                    messageListeners.clear()
+                    conversations.forEach { conversation ->
+                        repo.listenMessages(conversation.driverUid) { messagesResult ->
+                            messagesResult.onSuccess { list ->
+                                val incoming = list.count { it.senderUid != uid }
+                                val sentByAdmin = list.count { it.senderUid == uid }
+                                unread = (unread + (incoming - sentByAdmin).coerceAtLeast(0)).coerceAtMost(99)
+                            }
+                        }?.let { messageListeners.add(it) }
+                    }
+                }
+            }
+        } else if (uid.isNotBlank()) {
+            val listener = repo.listenMessages(uid) { result ->
+                result.onSuccess { list ->
+                    unread = list.count { it.senderUid != uid }.coerceAtMost(99)
+                }
+            }
+            listener?.let { messageListeners.add(it) }
+        }
+        onDispose {
+            conversationListener?.remove()
+            messageListeners.forEach { it.remove() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+            .padding(12.dp)
+            .size(58.dp)
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    offsetX += dragAmount.x
+                    offsetY += dragAmount.y
+                }
+            }
+            .background(Orange, CircleShape)
+            .clickable {
+                unread = 0
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text("CHAT", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        if (unread > 0) {
+            Box(
+                modifier = Modifier.align(Alignment.TopEnd).size(22.dp)
+                    .background(Color(0xFFD92D20), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (unread > 99) "99+" else unread.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
