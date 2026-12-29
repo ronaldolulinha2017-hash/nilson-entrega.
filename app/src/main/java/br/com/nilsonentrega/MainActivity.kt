@@ -1307,7 +1307,6 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
 }
 
 @Composable
-@Composable
 private fun BackgroundPermissionBanner() {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(true) }
