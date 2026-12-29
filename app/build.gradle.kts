@@ -15,8 +15,8 @@ android {
         applicationId = "br.com.nilsonentrega"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.8.6"
+        versionCode = 28
+        versionName = "1.8.7"
     }
 
     compileOptions {
