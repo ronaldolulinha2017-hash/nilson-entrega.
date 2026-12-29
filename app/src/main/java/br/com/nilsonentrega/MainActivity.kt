@@ -241,6 +241,8 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
     var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
     var locationMessage by remember { mutableStateOf("Conectando ao acompanhamento GPS...") }
     var selectedDriverUid by remember { mutableStateOf<String?>(null) }
+    var mapFullScreen by remember { mutableStateOf(false) }
+    BackHandler(enabled = mapFullScreen) { mapFullScreen = false }
     val driverAddresses = remember { mutableStateMapOf<String, String>() }
     val lastAddressLookup = remember { mutableMapOf<String, Pair<Pair<Double, Double>, Long>>() }
 
@@ -306,6 +308,11 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
         onDispose { registration?.remove() }
     }
 
+    if (mapFullScreen) {
+        Box(Modifier.fillMaxSize()) {
+            DriversLiveMap(liveDrivers, selectedDriverUid, Modifier.fillMaxSize(), onExpand = {}, fullScreen = true)
+        }
+    } else {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
@@ -334,7 +341,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
         Spacer(Modifier.height(6.dp))
         Text(locationMessage, color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
-        DriversLiveMap(liveDrivers, selectedDriverUid)
+        DriversLiveMap(liveDrivers, selectedDriverUid, onExpand = { mapFullScreen = true })
         Spacer(Modifier.height(12.dp))
 
         if (liveDrivers.isEmpty()) {
@@ -425,14 +432,21 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
         }
         Spacer(Modifier.height(18.dp))
     }
+    }
 }
 
 @Composable
-private fun DriversLiveMap(drivers: List<LiveDriverLocation>, selectedDriverUid: String?) {
+private fun DriversLiveMap(
+    drivers: List<LiveDriverLocation>,
+    selectedDriverUid: String?,
+    modifier: Modifier = Modifier,
+    onExpand: () -> Unit = {},
+    fullScreen: Boolean = false
+) {
     val context = LocalContext.current
     val mapView = remember(context) {
         MapLibre.getInstance(context)
-        MapView(context)
+        MapView(context).apply { setOnClickListener { onExpand() } }
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
@@ -503,7 +517,7 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>, selectedDriverUid:
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth().height(310.dp),
+        modifier = if (fullScreen) modifier.fillMaxSize() else modifier.fillMaxWidth().height(310.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EEF2))
     ) {
