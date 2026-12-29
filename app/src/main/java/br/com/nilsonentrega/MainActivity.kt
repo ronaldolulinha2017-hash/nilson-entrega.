@@ -78,7 +78,7 @@ fun NilsonEntregaApp() {
                     authRepository.signIn(email, password) { result ->
                         result.onSuccess { profile ->
                             userName = profile.name
-                            role = if (profile.role == "admin") AppRole.ADMIN else AppRole.DRIVER
+                            role = if (profile.role == "admin") AppRole.ADMIN else if (profile.role == "driver" || profile.role == "entregador") AppRole.DRIVER else AppRole.LOGIN
                         }
                         onResult(result.map { Unit })
                     }
@@ -455,6 +455,8 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     Text(order.products, color = Navy, fontSize = 13.sp)
                     Text("R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
+                    if (order.assignedDriverName.isNotBlank()) Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
+                    if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
                     if (order.status == "aguardando_atribuicao") {
                         Spacer(Modifier.height(8.dp))
                         Button(
@@ -501,16 +503,94 @@ private fun OrdersScreen(onBack: () -> Unit) {
 
 @Composable
 private fun DriverHome(userName: String, onBack: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("Área do entregador", color = Navy, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    val context = LocalContext.current
+    val repository = remember { OrderRepository(context) }
+    var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
+    var message by remember { mutableStateOf("Carregando suas entregas...") }
+    var loading by remember { mutableStateOf(false) }
+    var refusalReasons by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    fun refresh() {
+        message = "Atualizando suas entregas..."
+        repository.loadAssignedOrders { result ->
+            result.onSuccess {
+                orders = it
+                message = "${it.size} entrega(s) atribuída(s)."
+            }.onFailure {
+                message = it.localizedMessage ?: "Não foi possível carregar suas entregas."
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Olá, $userName", color = Navy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Área do entregador", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onBack) { Text("Sair") }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Minhas entregas", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar entregas") }
+        Text(message, color = Muted, fontSize = 12.sp)
+        orders.forEach { order ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Muted, fontSize = 12.sp)
+                    Text(order.products, color = Navy, fontSize = 13.sp)
+                    Text("Total: R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 12.sp)
+                    if (order.status == "aguardando_aceite") {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                loading = true
+                                repository.respondToOrder(order.id, true, "") { result ->
+                                    loading = false
+                                    result.onSuccess { message = "Entrega aceita."; refresh() }
+                                        .onFailure { message = it.localizedMessage ?: "Não foi possível aceitar." }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Aceitar entrega") }
+                        OutlinedTextField(
+                            value = refusalReasons[order.id] ?: "",
+                            onValueChange = { refusalReasons = refusalReasons + (order.id to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Motivo obrigatório para recusar") },
+                            minLines = 2
+                        )
+                        Button(
+                            onClick = {
+                                val reason = refusalReasons[order.id]?.trim().orEmpty()
+                                if (reason.isBlank()) {
+                                    message = "Informe o motivo da recusa."
+                                } else {
+                                    loading = true
+                                    repository.respondToOrder(order.id, false, reason) { result ->
+                                        loading = false
+                                        result.onSuccess { message = "Recusa enviada ao ADM."; refresh() }
+                                            .onFailure { message = it.localizedMessage ?: "Não foi possível recusar." }
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Recusar entrega") }
+                    }
+                    if (order.status == "recusada" && order.refusalReason.isNotBlank()) {
+                        Text("Motivo registrado: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
-        Text("Olá, $userName")
-        Text("Aqui ficarão suas entregas, estoque do veículo e fechamento do turno.")
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onBack) { Text("Sair") }
+        Text("Nesta versão, o entregador pode aceitar ou recusar pedidos atribuídos. Navegação, GPS e conclusão com recebimento serão etapas posteriores.", color = Muted, fontSize = 11.sp)
     }
 }
