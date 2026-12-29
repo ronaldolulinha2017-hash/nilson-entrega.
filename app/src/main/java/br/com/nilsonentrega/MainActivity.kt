@@ -6,6 +6,11 @@ import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONArray
+import org.json.JSONObject
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -214,6 +219,8 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
         Spacer(Modifier.height(6.dp))
         Text(locationMessage, color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
+        DriversLiveMap(liveDrivers)
+        Spacer(Modifier.height(12.dp))
 
         if (liveDrivers.isEmpty()) {
             Card(
@@ -291,6 +298,97 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
             Text("Abrir equipe e consultar cadastros")
         }
         Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
+    val mapData = remember(drivers) {
+        val array = JSONArray()
+        drivers.filter { it.latitude != null && it.longitude != null }.forEach { driver ->
+            array.put(
+                JSONObject()
+                    .put("name", driver.name)
+                    .put("lat", driver.latitude)
+                    .put("lon", driver.longitude)
+                    .put("active", driver.active)
+            )
+        }
+        array.toString()
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().height(310.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String) {
+                            val latest = view.tag as? String ?: "[]"
+                            view.evaluateJavascript("updateDrivers($latest)", null)
+                        }
+                    }
+                    tag = mapData
+                    val html = """
+                        <!doctype html>
+                        <html>
+                        <head>
+                          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+                          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+                          <style>html,body,#map{height:100%;width:100%;margin:0;padding:0} .leaflet-popup-content{font:14px Arial}</style>
+                        </head>
+                        <body>
+                          <div id="map"></div>
+                          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+                          <script>
+                            const map = L.map('map').setView([-23.55,-46.63], 10);
+                            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                              maxZoom: 19,
+                              attribution: '&copy; OpenStreetMap'
+                            }).addTo(map);
+                            let driverMarkers = [];
+                            window.updateDrivers = function(items) {
+                              driverMarkers.forEach(marker => map.removeLayer(marker));
+                              driverMarkers = [];
+                              const valid = items.filter(item =>
+                                typeof item.lat === 'number' && typeof item.lon === 'number'
+                              );
+                              valid.forEach(item => {
+                                const marker = L.marker([item.lat, item.lon]).addTo(map);
+                                const popup = document.createElement('div');
+                                const name = document.createElement('strong');
+                                name.textContent = item.name || 'Entregador';
+                                const status = document.createElement('div');
+                                status.textContent = item.active ? 'GPS ativo' : 'GPS inativo';
+                                popup.appendChild(name);
+                                popup.appendChild(status);
+                                marker.bindPopup(popup);
+                                driverMarkers.push(marker);
+                              });
+                              if (valid.length === 1) {
+                                map.setView([valid[0].lat, valid[0].lon], 15);
+                              } else if (valid.length > 1) {
+                                map.fitBounds(L.latLngBounds(valid.map(item => [item.lat,item.lon])), {padding:[30,30]});
+                              }
+                            };
+                          </script>
+                        </body>
+                        </html>
+                    """.trimIndent()
+                    loadDataWithBaseURL("https://nilsonentrega.local/", html, "text/html", "UTF-8", null)
+                }
+            },
+            update = { webView ->
+                webView.tag = mapData
+                webView.evaluateJavascript("if(window.updateDrivers){window.updateDrivers($mapData)}", null)
+            }
+        )
     }
 }
 
