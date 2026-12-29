@@ -20,7 +20,9 @@ data class DeliveryOrder(
     val refusalReason: String,
     val paymentMethodFinal: String,
     val amountReceived: Double,
-    val changeDue: Double
+    val changeDue: Double,
+    val addressLatitude: Double? = null,
+    val addressLongitude: Double? = null
 )
 
 class OrderRepository(context: Context) {
@@ -51,7 +53,9 @@ class OrderRepository(context: Context) {
                         refusalReason = doc.getString("refusalReason") ?: "",
                         paymentMethodFinal = doc.getString("paymentMethodFinal") ?: "",
                         amountReceived = doc.getDouble("amountReceived") ?: 0.0,
-                        changeDue = doc.getDouble("changeDue") ?: 0.0
+                        changeDue = doc.getDouble("changeDue") ?: 0.0,
+                        addressLatitude = doc.getDouble("addressLatitude"),
+                        addressLongitude = doc.getDouble("addressLongitude")
                     )
                 }
                 onResult(Result.success(orders))
@@ -86,7 +90,9 @@ class OrderRepository(context: Context) {
                         refusalReason = doc.getString("refusalReason") ?: "",
                         paymentMethodFinal = doc.getString("paymentMethodFinal") ?: "",
                         amountReceived = doc.getDouble("amountReceived") ?: 0.0,
-                        changeDue = doc.getDouble("changeDue") ?: 0.0
+                        changeDue = doc.getDouble("changeDue") ?: 0.0,
+                        addressLatitude = doc.getDouble("addressLatitude"),
+                        addressLongitude = doc.getDouble("addressLongitude")
                     )
                 }.sortedBy { it.status }
                 onResult(Result.success(orders))
@@ -121,7 +127,9 @@ class OrderRepository(context: Context) {
                             refusalReason = doc.getString("refusalReason") ?: "",
                             paymentMethodFinal = doc.getString("paymentMethodFinal") ?: "",
                             amountReceived = doc.getDouble("amountReceived") ?: 0.0,
-                            changeDue = doc.getDouble("changeDue") ?: 0.0
+                            changeDue = doc.getDouble("changeDue") ?: 0.0,
+                        addressLatitude = doc.getDouble("addressLatitude"),
+                        addressLongitude = doc.getDouble("addressLongitude")
                         )
                     }.sortedBy { it.status }
                     onResult(Result.success(orders))
@@ -223,6 +231,8 @@ class OrderRepository(context: Context) {
         total: Double,
         paymentMethod: String,
         notes: String,
+        addressLatitude: Double? = null,
+        addressLongitude: Double? = null,
         onResult: (Result<Unit>) -> Unit
     ) {
         val database = db
@@ -242,6 +252,8 @@ class OrderRepository(context: Context) {
             "total" to total,
             "paymentMethod" to paymentMethod.trim(),
             "notes" to notes.trim(),
+            "addressLatitude" to addressLatitude,
+            "addressLongitude" to addressLongitude,
             "status" to "aguardando_atribuicao",
             "assignedDriverId" to "",
             "createdBy" to uid,
