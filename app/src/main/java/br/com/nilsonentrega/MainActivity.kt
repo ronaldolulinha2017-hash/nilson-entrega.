@@ -2,6 +2,7 @@ package br.com.nilsonentrega
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,6 +165,27 @@ private fun LoginScreen(
 
 @Composable
 private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val locationRepository = remember { LiveLocationRepository(context) }
+    var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
+    var locationMessage by remember { mutableStateOf("Conectando ao acompanhamento GPS...") }
+
+    DisposableEffect(locationRepository) {
+        val registration = locationRepository.listen { result ->
+            result.onSuccess { drivers ->
+                liveDrivers = drivers
+                locationMessage = if (drivers.isEmpty()) {
+                    "Nenhum entregador enviou localização ainda."
+                } else {
+                    "${drivers.count { it.active }} entregador(es) com GPS ativo."
+                }
+            }.onFailure { error ->
+                locationMessage = error.localizedMessage ?: "Não foi possível carregar as localizações."
+            }
+        }
+        onDispose { registration?.remove() }
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
@@ -179,50 +202,80 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
         Text("Visão geral", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("Entregadores", "4", "equipe", Modifier.weight(1f))
-            SummaryCard("Em entrega", "—", "aguardando dados", Modifier.weight(1f))
+            SummaryCard("Entregadores", liveDrivers.size.toString(), "com localização", Modifier.weight(1f))
+            SummaryCard("GPS ativo", liveDrivers.count { it.active }.toString(), "em compartilhamento", Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Mapa dos entregadores", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("AO VIVO", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Localização dos entregadores", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("AO VIVO", color = Color(0xFF188653), fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(10.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().height(230.dp),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEF7))
-        ) {
-            Box(Modifier.fillMaxSize().padding(16.dp)) {
-                Column(Modifier.align(Alignment.TopStart)) {
-                    Text("MAPA", color = Navy, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Área de acompanhamento da equipe", color = Muted, fontSize = 11.sp)
-                }
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MapMarker("1")
-                    MapMarker("2")
-                    MapMarker("3")
-                    MapMarker("4")
-                }
+        Spacer(Modifier.height(6.dp))
+        Text(locationMessage, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+
+        if (liveDrivers.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
                 Text(
-                    "Mapa real e posições GPS serão ativados após configurar a chave do Google Maps e os celulares dos entregadores.",
-                    modifier = Modifier.align(Alignment.BottomStart),
+                    "Quando um entregador iniciar o GPS, a posição dele aparecerá aqui automaticamente.",
+                    modifier = Modifier.padding(16.dp),
                     color = Muted,
-                    fontSize = 11.sp
+                    fontSize = 13.sp
                 )
             }
+        } else {
+            liveDrivers.forEach { driver ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(10.dp).background(
+                                    if (driver.active) Color(0xFF188653) else Color(0xFF9AA6B5),
+                                    CircleShape
+                                )
+                            )
+                            Spacer(Modifier.size(9.dp))
+                            Text(driver.name, color = Navy, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(
+                                if (driver.active) "GPS ATIVO" else "GPS INATIVO",
+                                color = if (driver.active) Color(0xFF188653) else Muted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (driver.latitude != null && driver.longitude != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Lat: ${"%.5f".format(driver.latitude)} · Long: ${"%.5f".format(driver.longitude)}",
+                                color = Muted,
+                                fontSize = 11.sp
+                            )
+                            if (driver.accuracy != null) {
+                                Text("Precisão aproximada: ${driver.accuracy.toInt()} m", color = Muted, fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    val uri = Uri.parse("geo:${driver.latitude},${driver.longitude}?q=${driver.latitude},${driver.longitude}(${Uri.encode(driver.name)})")
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Abrir posição no Google Maps") }
+                        } else {
+                            Text("Aguardando a primeira posição GPS.", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
         }
-
-        Spacer(Modifier.height(18.dp))
-        Text("Sua equipe", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Os status aparecerão quando os entregadores tiverem suas contas e o GPS ativado.", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(8.dp))
-        (1..4).forEach { DriverStatus("Entregador $it", "Aguardando cadastro/conexão") }
 
         Spacer(Modifier.height(18.dp))
         Text("Módulos do sistema", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
