@@ -457,6 +457,10 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
                     if (order.assignedDriverName.isNotBlank()) Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
                     if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
+                    if (order.status == "concluida") {
+                        Text("Pagamento recebido: ${order.paymentMethodFinal} · R$ ${"%.2f".format(order.amountReceived)}", color = Blue, fontSize = 12.sp)
+                        if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
+                    }
                     if (order.status == "aguardando_atribuicao") {
                         Spacer(Modifier.height(8.dp))
                         Button(
@@ -509,6 +513,8 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
     var message by remember { mutableStateOf("Carregando suas entregas...") }
     var loading by remember { mutableStateOf(false) }
     var refusalReasons by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var receivedAmounts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var finalPaymentMethods by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     fun refresh() {
         message = "Atualizando suas entregas..."
@@ -584,6 +590,63 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Recusar entrega") }
                     }
+                    if (order.status == "aceita") {
+                        Button(
+                            onClick = {
+                                loading = true
+                                repository.updateDeliveryProgress(order.id, "a_caminho") { result ->
+                                    loading = false
+                                    result.onSuccess { message = "Rota iniciada."; refresh() }
+                                        .onFailure { message = it.localizedMessage ?: "Não foi possível iniciar a rota." }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Iniciar rota") }
+                    }
+                    if (order.status == "a_caminho") {
+                        Text("Finalizar entrega", color = Navy, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = finalPaymentMethods[order.id] ?: order.paymentMethod,
+                            onValueChange = { finalPaymentMethods = finalPaymentMethods + (order.id to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Forma de pagamento recebida") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = receivedAmounts[order.id] ?: "",
+                            onValueChange = { receivedAmounts = receivedAmounts + (order.id to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Valor recebido (ex.: 40,00)") },
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                val method = (finalPaymentMethods[order.id] ?: order.paymentMethod).trim()
+                                val amount = (receivedAmounts[order.id] ?: "").trim().replace(",", ".").toDoubleOrNull()
+                                if (method.isBlank() || amount == null || amount < order.total) {
+                                    message = "Informe a forma de pagamento e um valor recebido igual ou maior que o total (R$ ${"%.2f".format(order.total)})."
+                                } else {
+                                    loading = true
+                                    repository.updateDeliveryProgress(order.id, "concluida", method, amount, order.total) { result ->
+                                        loading = false
+                                        result.onSuccess {
+                                            message = if (method.equals("Dinheiro", true) && amount > order.total)
+                                                "Entrega concluída. Troco: R$ ${"%.2f".format(amount - order.total)}."
+                                            else "Entrega concluída e pagamento registrado."
+                                            refresh()
+                                        }.onFailure { message = it.localizedMessage ?: "Não foi possível concluir a entrega." }
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Confirmar conclusão") }
+                    }
+                    if (order.status == "concluida") {
+                        Text("Concluída · ${order.paymentMethodFinal} · recebido R$ ${"%.2f".format(order.amountReceived)}", color = Color(0xFF188653), fontSize = 12.sp)
+                        if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
+                    }
                     if (order.status == "recusada" && order.refusalReason.isNotBlank()) {
                         Text("Motivo registrado: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
                     }
@@ -591,6 +654,6 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("Nesta versão, o entregador pode aceitar ou recusar pedidos atribuídos. Navegação, GPS e conclusão com recebimento serão etapas posteriores.", color = Muted, fontSize = 11.sp)
+        Text("O entregador pode aceitar, iniciar a rota e concluir a entrega registrando a forma e o valor recebido. GPS e navegação integrada serão etapas posteriores.", color = Muted, fontSize = 11.sp)
     }
 }
