@@ -57,6 +57,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import android.widget.Toast
 import androidx.compose.runtime.DisposableEffect
@@ -76,12 +78,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Navy = Color(0xFF09265F)
-private val Orange = Color(0xFFE85A00)
-private val Blue = Color(0xFF1457A6)
-private val LightBlue = Color(0xFFEAF2FC)
-private val Background = Color(0xFFF4F7FC)
-private val Muted = Color(0xFF63718A)
+private val LocalDarkMode = androidx.compose.runtime.compositionLocalOf { false }
+private val Navy: Color @Composable get() = if (LocalDarkMode.current) Color(0xFFE8EEF9) else Color(0xFF09265F)
+private val Orange: Color @Composable get() = Color(0xFFFF7A1A)
+private val Blue: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF8DBBFF) else Color(0xFF1457A6)
+private val LightBlue: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF24354D) else Color(0xFFEAF2FC)
+private val Background: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF101722) else Color(0xFFF4F7FC)
+private val Muted: Color @Composable get() = if (LocalDarkMode.current) Color(0xFFABB8CA) else Color(0xFF63718A)
+private val CardSurface: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF1B2736) else Color.White
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,6 +124,7 @@ fun NilsonEntregaApp() {
     var savedEmail by remember {
         mutableStateOf(preferences.getString("saved_email", "").orEmpty())
     }
+    var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
     var role by remember { mutableStateOf(AppRole.LOGIN) }
     var userName by remember { mutableStateOf("") }
     var showExitDialog by remember { mutableStateOf(false) }
@@ -158,7 +163,18 @@ fun NilsonEntregaApp() {
         )
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Background) {
+    val appScheme = if (darkMode) darkColorScheme(
+        primary = Orange, onPrimary = Color.White, secondary = Navy, onSecondary = Color.White,
+        tertiary = Blue, background = Background, onBackground = Navy,
+        surface = CardSurface, onSurface = Navy, surfaceVariant = LightBlue, onSurfaceVariant = Navy
+    ) else lightColorScheme(
+        primary = Orange, onPrimary = Color.White, secondary = Navy, onSecondary = Color.White,
+        tertiary = Blue, background = Background, onBackground = Navy,
+        surface = CardSurface, onSurface = Navy, surfaceVariant = LightBlue
+    )
+    MaterialTheme(colorScheme = appScheme) {
+      CompositionLocalProvider(LocalDarkMode provides darkMode) {
+       Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         when (role) {
             AppRole.LOGIN -> LoginScreen(
                 initialEmail = savedEmail,
@@ -174,17 +190,19 @@ fun NilsonEntregaApp() {
                     }
                 }
             )
-            AppRole.ADMIN -> AdminHome(userName, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }) {
+            AppRole.ADMIN -> AdminHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
             }
             AppRole.TEAM -> TeamScreen(onBack = { role = AppRole.ADMIN })
             AppRole.ORDERS -> OrdersScreen(onBack = { role = AppRole.ADMIN })
-            AppRole.DRIVER -> DriverHome(userName) {
+            AppRole.DRIVER -> DriverHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
             }
         }
+       }
+      }
     }
 }
 
@@ -246,7 +264,7 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onBack: () -> Unit) {
+private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val locationRepository = remember { LiveLocationRepository(context) }
     var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
@@ -333,6 +351,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
                 Text("Olá, $userName", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 Text("Painel administrativo", color = Muted, fontSize = 13.sp)
             }
+            TextButton(onClick = onToggleDarkMode) { Text(if (darkMode) "☀️" else "🌙") }
             Button(onClick = onBack) { Text("Sair") }
         }
 
@@ -359,7 +378,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                colors = CardDefaults.cardColors(containerColor = CardSurface)
             ) {
                 Text(
                     "Quando um entregador iniciar o GPS, a posição dele aparecerá aqui automaticamente.",
@@ -873,7 +892,7 @@ private fun OrdersScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun DriverHome(userName: String, onBack: () -> Unit) {
+private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { OrderRepository(context) }
     var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
@@ -922,6 +941,7 @@ private fun DriverHome(userName: String, onBack: () -> Unit) {
                 Text("Olá, $userName", color = Navy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("Área do entregador", color = Muted, fontSize = 12.sp)
             }
+            TextButton(onClick = onToggleDarkMode) { Text(if (darkMode) "☀️" else "🌙") }
             Button(onClick = onBack) { Text("Sair") }
         }
         Spacer(Modifier.height(16.dp))
