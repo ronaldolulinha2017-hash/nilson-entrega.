@@ -90,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -1076,6 +1077,8 @@ private fun OrdersScreen(onBack: () -> Unit) {
                         model = catalogProductImage(catalogItems.indexOf(item)),
                         contentDescription = item.second,
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        error = if (catalogItems.indexOf(item) == 3) painterResource(id = R.drawable.ic_sparkling_water_pack) else null,
+                        placeholder = if (catalogItems.indexOf(item) == 3) painterResource(id = R.drawable.ic_sparkling_water_pack) else null,
                         modifier = Modifier
                             .size(72.dp)
                             .background(catalogIconBackground(catalogItems.indexOf(item)), RoundedCornerShape(12.dp))
