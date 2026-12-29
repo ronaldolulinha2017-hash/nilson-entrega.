@@ -867,7 +867,9 @@ private fun TeamScreen(onBack: () -> Unit) {
 
 private data class AddressSuggestion(
     val display: String,
-    val neighborhood: String
+    val neighborhood: String,
+    val latitude: Double,
+    val longitude: Double
 )
 
 private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
@@ -887,7 +889,13 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
         val features = JSONObject(body).optJSONArray("features") ?: return@withContext emptyList()
         val suggestions = mutableListOf<AddressSuggestion>()
         for (index in 0 until features.length()) {
-            val properties = features.optJSONObject(index)?.optJSONObject("properties") ?: continue
+            val feature = features.optJSONObject(index) ?: continue
+            val properties = feature.optJSONObject("properties") ?: continue
+            val coordinates = feature.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+            if (coordinates.length() < 2) continue
+            val longitude = coordinates.optDouble(0, Double.NaN)
+            val latitude = coordinates.optDouble(1, Double.NaN)
+            if (!latitude.isFinite() || !longitude.isFinite()) continue
             val street = properties.optString("street").takeIf { it.isNotBlank() && it != "null" }
             val number = properties.optString("housenumber").takeIf { it.isNotBlank() && it != "null" }
             val name = properties.optString("name").takeIf { it.isNotBlank() && it != "null" }
@@ -902,7 +910,7 @@ private suspend fun searchPhotonAddresses(query: String): List<AddressSuggestion
             val display = (listOf(main) + listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) + city)
                 .distinct().joinToString(" - ")
             if (suggestions.none { it.display == display }) {
-                suggestions.add(AddressSuggestion(display, neighborhood))
+                suggestions.add(AddressSuggestion(display, neighborhood, latitude, longitude))
             }
             if (suggestions.size == 5) break
         }
@@ -930,6 +938,14 @@ private fun catalogProductImage(index: Int): String = when (index) {
     else -> "https://images.tcdn.com.br/img/img_prod/1022541/abracadeira_rosca_sem_fim_inox_abertura_22_x_32_mm_f_14_mm_10_unidades_euroaco_20094_1_f21c23dcb032d40b0faa743d850e95b8.jpg"
 }
 
+private fun distanceBetweenMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val earthRadius = 6_371_000.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+    return earthRadius * 2 * atan2(sqrt(a), sqrt(1 - a))
+}
+
 private fun catalogIconBackground(index: Int): Color = Color.White
 
 @Composable
@@ -940,6 +956,8 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var phone by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var neighborhood by remember { mutableStateOf("") }
+    var addressLatitude by remember { mutableStateOf<Double?>(null) }
+    var addressLongitude by remember { mutableStateOf<Double?>(null) }
     var addressSuggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
     var addressSearchLoading by remember { mutableStateOf(false) }
     var addressWasSelected by remember { mutableStateOf(false) }
@@ -968,7 +986,12 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var notes by remember { mutableStateOf("") }
     var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
     var drivers by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    val liveLocationRepository = remember { LiveLocationRepository(context) }
+    var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
+    var liveLocationMessage by remember { mutableStateOf("Atualizando localizações dos entregadores...") }
     var assigningOrderId by remember { mutableStateOf<String?>(null) }
+    var resolvingOrderLocation by remember { mutableStateOf(false) }
+    var assignmentCoordinates by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var message by remember { mutableStateOf("Carregando pedidos...") }
     var loading by remember { mutableStateOf(false) }
     var deleteConfirmation by remember { mutableStateOf<DeliveryOrder?>(null) }
@@ -1004,6 +1027,35 @@ private fun OrdersScreen(onBack: () -> Unit) {
             }
         }
     }
+    DisposableEffect(liveLocationRepository) {
+        val registration = liveLocationRepository.listen { result ->
+            result.onSuccess {
+                liveDrivers = it
+                liveLocationMessage = if (it.any { driver -> driver.active }) "Localizações recebidas." else "Nenhum entregador está compartilhando GPS no momento."
+            }.onFailure {
+                liveLocationMessage = it.localizedMessage ?: "Não foi possível consultar o GPS dos entregadores."
+            }
+        }
+        onDispose { registration?.remove() }
+    }
+    LaunchedEffect(assigningOrderId, orders) {
+        val selectedOrder = orders.firstOrNull { it.id == assigningOrderId }
+        if (selectedOrder != null) {
+            assignmentCoordinates = if (selectedOrder.addressLatitude != null && selectedOrder.addressLongitude != null) {
+                selectedOrder.addressLatitude to selectedOrder.addressLongitude
+            } else null
+            if (assignmentCoordinates == null) {
+                resolvingOrderLocation = true
+                val query = listOf(selectedOrder.address, selectedOrder.neighborhood).filter { it.isNotBlank() }.joinToString(", ")
+                val found = searchPhotonAddresses(query)
+                assignmentCoordinates = found.firstOrNull()?.let { it.latitude to it.longitude }
+                resolvingOrderLocation = false
+            }
+        } else {
+            assignmentCoordinates = null
+            resolvingOrderLocation = false
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1022,6 +1074,10 @@ private fun OrdersScreen(onBack: () -> Unit) {
             value = address,
             onValueChange = {
                 address = it
+
+                addressLatitude = null
+
+                addressLongitude = null
                 addressWasSelected = false
             },
             modifier = Modifier.fillMaxWidth(),
@@ -1045,6 +1101,8 @@ private fun OrdersScreen(onBack: () -> Unit) {
                                 .clickable {
                                     address = suggestion.display
                                     if (suggestion.neighborhood.isNotBlank()) neighborhood = suggestion.neighborhood
+                                    addressLatitude = suggestion.latitude
+                                    addressLongitude = suggestion.longitude
                                     addressWasSelected = true
                                     addressSuggestions = emptyList()
                                 }
@@ -1129,10 +1187,12 @@ private fun OrdersScreen(onBack: () -> Unit) {
                 } else {
                     loading = true
                     message = "Salvando pedido..."
-                    repository.createOrder(customer, phone, address, neighborhood, products, amount, payment, notes) { result ->
+                    repository.createOrder(customer, phone, address, neighborhood, products, amount, payment, notes, addressLatitude, addressLongitude) { result ->
                         loading = false
                         result.onSuccess {
                             customer = ""; phone = ""; address = ""; neighborhood = ""
+
+                            addressLatitude = null; addressLongitude = null
                             addressSuggestions = emptyList(); addressWasSelected = false
                             products = ""; total = ""; notes = ""
                             message = "Pedido salvo com sucesso."
@@ -1181,33 +1241,53 @@ private fun OrdersScreen(onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(if (assigningOrderId == order.id) "Fechar seleção" else "Escolher entregador") }
                         if (assigningOrderId == order.id) {
-                            if (drivers.isEmpty()) {
-                                Text("Nenhum entregador ativo cadastrado. Cadastre o perfil do entregador com função driver ou entregador para poder atribuir.", color = Muted, fontSize = 11.sp)
+                            Text("Entregadores por proximidade (distância aproximada em linha reta):", color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(liveLocationMessage, color = Muted, fontSize = 11.sp)
+                            if (resolvingOrderLocation) {
+                                Text("Localizando o endereço da entrega no mapa...", color = Blue, fontSize = 12.sp)
+                            } else if (assignmentCoordinates == null) {
+                                Text("Não foi possível localizar este endereço automaticamente. Confira rua, número e bairro e tente novamente.", color = Color(0xFFB54747), fontSize = 12.sp)
                             } else {
-                                Text("Selecione quem fará esta entrega:", color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                drivers.forEach { driver ->
-                                    Button(
-                                        onClick = {
-                                            loading = true
-                                            message = "Atribuindo pedido para ${driver.name}..."
-                                            repository.assignOrder(order.id, driver.id, driver.name) { result ->
-                                                loading = false
-                                                result.onSuccess {
-                                                    assigningOrderId = null
-                                                    message = "Pedido atribuído a ${driver.name}. Aguardando aceite."
-                                                    refresh()
-                                                }.onFailure {
-                                                    message = it.localizedMessage ?: "Não foi possível atribuir o pedido."
+                                val nowMillis = System.currentTimeMillis()
+                                val target = assignmentCoordinates
+                                val rankedDrivers = drivers.mapNotNull { driver ->
+                                    val gps = liveDrivers.firstOrNull { it.uid == driver.id }
+                                    val lat = gps?.latitude
+                                    val lon = gps?.longitude
+                                    val updated = gps?.updatedAtMillis
+                                    if (gps?.active != true || lat == null || lon == null || updated == null || nowMillis - updated > 180_000L) null
+                                    else driver to distanceBetweenMeters(target!!.first, target.second, lat, lon)
+                                }.sortedBy { it.second }
+                                if (rankedDrivers.isEmpty()) {
+                                    Text("Nenhum entregador ativo com GPS recente. Peça aos entregadores que iniciem o turno e atualizem a localização.", color = Muted, fontSize = 12.sp)
+                                } else {
+                                    rankedDrivers.forEachIndexed { index, ranked ->
+                                        val driver = ranked.first
+                                        val distanceKm = ranked.second / 1000.0
+                                        Button(
+                                            onClick = {
+                                                loading = true
+                                                message = "Atribuindo pedido para ${driver.name}..."
+                                                repository.assignOrder(order.id, driver.id, driver.name) { result ->
+                                                    loading = false
+                                                    result.onSuccess {
+                                                        assigningOrderId = null
+                                                        message = "Pedido atribuído a ${driver.name}. Aguardando aceite."
+                                                        refresh()
+                                                    }.onFailure {
+                                                        message = it.localizedMessage ?: "Não foi possível atribuir o pedido."
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        enabled = !loading,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                                    ) { Text(driver.name) }
+                                            },
+                                            enabled = !loading,
+                                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                                        ) {
+                                            Text("${index + 1}º · ${driver.name} — ${if (distanceKm < 1.0) "${(distanceKm * 1000).toInt()} m" else "%.1f km".format(distanceKm)}")
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    } else if (order.status == "aguardando_aceite") {
+                        }else if (order.status == "aguardando_aceite") {
                         Text("Entregador: pedido enviado para aceite.", color = Blue, fontSize = 11.sp)
                     }
                 }
