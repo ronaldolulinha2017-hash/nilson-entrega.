@@ -923,7 +923,7 @@ private fun catalogProductImage(index: Int): String = when (index) {
     7, 8 -> "https://cdn.globalso.com/ltanks/16807670561.png"
     9 -> "https://media.cdn.bauhaus/m/1494884/12.jpg"
     10 -> "https://www.solucoesindustriais.com.br/images/produtos/imagens_11660/saco-de-gelo-em-sp_11660_295270_1578593635313_cover.jpg"
-    11 -> "https://www.gettyimages.com/"
+    11 -> "https://images.tcdn.com.br/img/img_prod/1100542/regulador_gas_506_1_a_lianca_27045_1_e2a54c28c80a933d95626f7a9cc1ce25.jpg"
     12 -> "https://www.campingvaruhuset.se/bilder/artiklar/69537.jpg?m=1652194080"
     else -> "https://images.tcdn.com.br/img/img_prod/1022541/abracadeira_rosca_sem_fim_inox_abertura_22_x_32_mm_f_14_mm_10_unidades_euroaco_20094_1_f21c23dcb032d40b0faa743d850e95b8.jpg"
 }
