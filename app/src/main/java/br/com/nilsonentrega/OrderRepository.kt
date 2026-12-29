@@ -15,7 +15,9 @@ data class DeliveryOrder(
     val products: String,
     val total: Double,
     val paymentMethod: String,
-    val status: String
+    val status: String,
+    val assignedDriverName: String,
+    val refusalReason: String
 )
 
 class OrderRepository(context: Context) {
@@ -41,11 +43,64 @@ class OrderRepository(context: Context) {
                         products = doc.getString("products") ?: "",
                         total = doc.getDouble("total") ?: 0.0,
                         paymentMethod = doc.getString("paymentMethod") ?: "Não informado",
-                        status = doc.getString("status") ?: "novo"
+                        status = doc.getString("status") ?: "novo",
+                        assignedDriverName = doc.getString("assignedDriverName") ?: "",
+                        refusalReason = doc.getString("refusalReason") ?: ""
                     )
                 }
                 onResult(Result.success(orders))
             }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+
+    fun loadAssignedOrders(onResult: (Result<List<DeliveryOrder>>) -> Unit) {
+        val database = db
+        val uid = FirebaseAuth.getInstance(app ?: return onResult(Result.failure(
+            IllegalStateException("Firebase não está configurado.")
+        ))).currentUser?.uid
+        if (database == null || uid == null) {
+            onResult(Result.failure(IllegalStateException("Faça login novamente.")))
+            return
+        }
+        database.collection("orders").whereEqualTo("assignedDriverId", uid).get()
+            .addOnSuccessListener { snapshot ->
+                val orders = snapshot.documents.map { doc ->
+                    DeliveryOrder(
+                        id = doc.id,
+                        customerName = doc.getString("customerName") ?: "Cliente",
+                        phone = doc.getString("phone") ?: "",
+                        address = doc.getString("address") ?: "",
+                        neighborhood = doc.getString("neighborhood") ?: "",
+                        products = doc.getString("products") ?: "",
+                        total = doc.getDouble("total") ?: 0.0,
+                        paymentMethod = doc.getString("paymentMethod") ?: "Não informado",
+                        status = doc.getString("status") ?: "novo",
+                        assignedDriverName = doc.getString("assignedDriverName") ?: "",
+                        refusalReason = doc.getString("refusalReason") ?: ""
+                    )
+                }.sortedBy { it.status }
+                onResult(Result.success(orders))
+            }.addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+    fun respondToOrder(orderId: String, accepted: Boolean, reason: String, onResult: (Result<Unit>) -> Unit) {
+        val database = db
+        if (database == null || FirebaseAuth.getInstance(app!!).currentUser == null) {
+            onResult(Result.failure(IllegalStateException("Faça login novamente.")))
+            return
+        }
+        val updates = if (accepted) {
+            mapOf("status" to "aceita", "acceptedAt" to FieldValue.serverTimestamp())
+        } else {
+            mapOf(
+                "status" to "recusada",
+                "refusalReason" to reason.trim(),
+                "refusedAt" to FieldValue.serverTimestamp()
+            )
+        }
+        database.collection("orders").document(orderId).update(updates)
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
             .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
