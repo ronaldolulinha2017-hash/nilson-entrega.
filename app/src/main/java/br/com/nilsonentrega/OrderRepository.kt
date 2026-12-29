@@ -162,9 +162,10 @@ class OrderRepository(context: Context) {
             onResult(Result.failure(IllegalStateException("Faça login novamente.")))
             return
         }
-        val updates = if (nextStatus == "a_caminho") {
-            mapOf("status" to nextStatus, "startedAt" to FieldValue.serverTimestamp())
-        } else {
+        val updates = when (nextStatus) {
+            "a_caminho" -> mapOf("status" to nextStatus, "startedAt" to FieldValue.serverTimestamp())
+            "chegada_local" -> mapOf("status" to nextStatus, "arrivedAt" to FieldValue.serverTimestamp())
+            else -> {
             val change = if (paymentMethodFinal.equals("Dinheiro", ignoreCase = true)) {
                 (amountReceived - total).coerceAtLeast(0.0)
             } else 0.0
@@ -175,6 +176,7 @@ class OrderRepository(context: Context) {
                 "changeDue" to change,
                 "completedAt" to FieldValue.serverTimestamp()
             )
+            }
         }
         database.collection("orders").document(orderId).update(updates)
             .addOnSuccessListener { onResult(Result.success(Unit)) }
