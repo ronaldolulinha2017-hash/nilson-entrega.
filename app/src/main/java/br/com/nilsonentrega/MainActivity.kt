@@ -939,6 +939,7 @@ private fun catalogIconBackground(index: Int): Color = when (index) {
     else -> Color(0xFFFFF5E5)
 }
 
+@Composable
 private fun OrdersScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { OrderRepository(context) }
