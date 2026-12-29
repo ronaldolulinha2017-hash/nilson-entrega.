@@ -1014,6 +1014,9 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
     var incomingDelivery by remember { mutableStateOf<DeliveryOrder?>(null) }
     var gpsActive by remember { mutableStateOf(false) }
     var locationReady by remember { mutableStateOf(false) }
+    val openDeliveryStatuses = remember { setOf("novo", "aguardando_aceite", "aceita", "a_caminho", "chegada_local", "em_andamento") }
+    val openDeliveries = orders.count { it.status in openDeliveryStatuses }
+    val completedDeliveries = orders.count { it.status == "concluida" }
 
     fun deviceLocationEnabled(): Boolean {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
@@ -1038,7 +1041,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted && deviceLocationEnabled()) {
             locationReady = true
-            startGps()
+            message = "Localização liberada. Toque em FICAR ONLINE quando estiver pronto."
         } else if (granted) {
             locationReady = false
             message = "Ative a localização do celular para continuar."
@@ -1076,7 +1079,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         } else if (deviceLocationEnabled()) {
             locationReady = true
-            startGps()
+            gpsActive = false
         } else {
             locationReady = false
             message = "Ative a localização do celular para continuar."
@@ -1135,34 +1138,14 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             if ((!fine && !coarse) || !deviceLocationEnabled()) {
                 if (locationReady) {
                     locationReady = false
-                    gpsActive = false
-                    context.stopService(Intent(context, DriverLocationService::class.java))
-                    message = "Localização desligada. Ative novamente para continuar usando o aplicativo."
+                    if (gpsActive) {
+                        gpsActive = false
+                        context.stopService(Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_STOP))
+                        message = "Você ficou offline porque a localização foi desligada." 
+                    }
                 }
             }
         }
-    }
-
-    if (!locationReady) {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Localização obrigatória", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("Para receber entregas e compartilhar sua posição com o depósito, permita o acesso à localização e mantenha a localização do celular ativada.", color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.height(18.dp))
-            Button(onClick = {
-                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                if (!fine && !coarse) {
-                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                } else {
-                    val enabled = deviceLocationEnabled()
-                    locationReady = enabled
-                    if (enabled) startGps() else context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Ativar / verificar localização") }
-            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Sair do aplicativo") }
-        }
-        return
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -1180,26 +1163,79 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         Spacer(Modifier.height(10.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = if (gpsActive) Color(0xFFE8F7EF) else CardSurface)
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = if (gpsActive) Color(0xFF123C2C) else Color(0xFF10284F))
         ) {
-            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(11.dp).background(if (gpsActive) Color(0xFF16864A) else Muted, CircleShape))
-                    Spacer(Modifier.size(9.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (gpsActive) "Você está ONLINE" else "Você está OFFLINE", color = if (gpsActive) Color(0xFF16864A) else Navy, fontWeight = FontWeight.Bold)
-                        Text("GPS e compartilhamento com o administrador", color = Muted, fontSize = 11.sp)
+                        Text("STATUS DO ENTREGADOR", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(5.dp))
+                        Text(if (gpsActive) "Você está ONLINE" else "Você está OFFLINE", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(if (gpsActive) "Sua localização está sendo compartilhada" else "Fique online para receber novas entregas", color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp)
+                    }
+                    Box(Modifier.size(48.dp).background(if (gpsActive) Color(0xFF27AE70) else Color(0xFF53647D), CircleShape), contentAlignment = Alignment.Center) {
+                        Text(if (gpsActive) "ON" else "OFF", color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("A localização é obrigatória para permanecer online e receber entregas.", color = Muted, fontSize = 12.sp)
-                Button(onClick = {
-                    context.stopService(Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_STOP))
-                    gpsActive = false
-                    locationReady = false
-                    message = "Turno encerrado. Ative a localização para voltar a ficar online."
-                }, modifier = Modifier.fillMaxWidth()) { Text("Encerrar turno e ficar offline") }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f).background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)).padding(11.dp)) {
+                        Text(openDeliveries.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("Em aberto", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                    }
+                    Column(Modifier.weight(1f).background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)).padding(11.dp)) {
+                        Text(completedDeliveries.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("Concluídas", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        if (gpsActive) {
+                            if (openDeliveries > 0) {
+                                message = "Você não pode ficar offline: ainda tem $openDeliveries entrega(s) em aberto."
+                            } else {
+                                context.stopService(Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_STOP))
+                                gpsActive = false
+                                message = "Turno encerrado. Você está offline."
+                            }
+                        } else {
+                            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (!fine && !coarse) {
+                                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            } else if (!deviceLocationEnabled()) {
+                                context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                message = "Ative a localização do celular para ficar online."
+                            } else {
+                                locationReady = true
+                                startGps()
+                            }
+                        }
+                    },
+                    enabled = !gpsActive || openDeliveries == 0,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = if (gpsActive) Color(0xFF53647D) else Orange,
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF53647D),
+                        disabledContentColor = Color.White.copy(alpha = 0.65f)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (gpsActive) {
+                        if (openDeliveries > 0) "OFFLINE BLOQUEADO • $openDeliveries EM ABERTO" else "FICAR OFFLINE"
+                    } else "FICAR ONLINE", fontWeight = FontWeight.ExtraBold)
+                }
+                if (gpsActive && openDeliveries > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Conclua todas as entregas antes de encerrar o turno.", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
+                }
+                if (!locationReady && !gpsActive) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Para ficar online, permita a localização e mantenha o GPS do celular ativado.", color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
