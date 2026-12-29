@@ -92,7 +92,7 @@ fun NilsonEntregaApp() {
 
 @Composable
 private fun LoginScreen(
-    onLogin: (String, String, ((Result<Unit>) -> Unit) -> Unit)
+    onLogin: (String, String, (Result<Unit>) -> Unit) -> Unit
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
