@@ -1,6 +1,8 @@
 package br.com.nilsonentrega
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
@@ -11,6 +13,7 @@ import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,15 +33,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import android.widget.Toast
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,15 +88,59 @@ private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS }
 fun NilsonEntregaApp() {
     val context = LocalContext.current
     val authRepository = remember { AuthRepository(context) }
+    val preferences = remember {
+        context.getSharedPreferences("nilson_entrega_preferences", Context.MODE_PRIVATE)
+    }
+    var savedEmail by remember {
+        mutableStateOf(preferences.getString("saved_email", "").orEmpty())
+    }
     var role by remember { mutableStateOf(AppRole.LOGIN) }
     var userName by remember { mutableStateOf("") }
+    var showExitDialog by remember { mutableStateOf(false) }
+    var lastBackPress by remember { mutableStateOf(0L) }
+
+    BackHandler {
+        if (showExitDialog) {
+            showExitDialog = false
+        } else if (role == AppRole.TEAM || role == AppRole.ORDERS) {
+            role = AppRole.ADMIN
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPress <= 2000L) {
+                showExitDialog = true
+            } else {
+                lastBackPress = now
+                Toast.makeText(context, "Pressione voltar novamente para sair.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Fechar aplicativo?") },
+            text = { Text("Deseja realmente sair do Nilson Entrega?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExitDialog = false
+                    (context as? Activity)?.finish()
+                }) { Text("Sim, fechar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) { Text("Continuar no aplicativo") }
+            }
+        )
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         when (role) {
             AppRole.LOGIN -> LoginScreen(
+                initialEmail = savedEmail,
                 onLogin = { email, password, onResult ->
                     authRepository.signIn(email, password) { result ->
                         result.onSuccess { profile ->
+                            savedEmail = email.trim()
+                            preferences.edit().putString("saved_email", savedEmail).apply()
                             userName = profile.name
                             role = if (profile.role == "admin") AppRole.ADMIN else if (profile.role == "driver" || profile.role == "entregador") AppRole.DRIVER else AppRole.LOGIN
                         }
@@ -114,9 +164,10 @@ fun NilsonEntregaApp() {
 
 @Composable
 private fun LoginScreen(
+    initialEmail: String,
     onLogin: (String, String, (Result<Unit>) -> Unit) -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf(initialEmail) }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Entre com seu e-mail e senha cadastrados.") }
     var isLoading by remember { mutableStateOf(false) }
