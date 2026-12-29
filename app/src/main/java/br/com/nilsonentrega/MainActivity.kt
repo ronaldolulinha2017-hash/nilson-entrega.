@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +43,7 @@ import androidx.compose.ui.unit.sp
 private val Navy = Color(0xFF142B4A)
 private val Blue = Color(0xFF246BCE)
 private val Background = Color(0xFFF4F6FA)
+private val Muted = Color(0xFF687589)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,7 +134,7 @@ private fun LoginScreen(
                 } else {
                     isLoading = true
                     message = "Verificando conta e perfil..."
-                    onLogin(email, password) { result ->
+                    onLogin(email.trim(), password) { result ->
                         isLoading = false
                         message = result.fold(
                             onSuccess = { "Acesso autorizado." },
@@ -142,54 +147,141 @@ private fun LoginScreen(
             modifier = Modifier.fillMaxWidth().height(52.dp)
         ) { Text(if (isLoading) "Entrando..." else "Entrar") }
         Spacer(Modifier.height(12.dp))
-        Text(message, color = Color.DarkGray, fontSize = 12.sp)
+        Text(message, color = Muted, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun AdminHome(userName: String, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Nilson Entrega", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Olá, $userName · Painel administrativo", color = Color.Gray)
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Olá, $userName", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("Painel administrativo", color = Muted, fontSize = 13.sp)
             }
             Button(onClick = onBack) { Text("Sair") }
         }
+
         Spacer(Modifier.height(18.dp))
-        Text("Mapa dos entregadores", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Visão geral", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryCard("Entregadores", "4", "equipe", Modifier.weight(1f))
+            SummaryCard("Em entrega", "—", "aguardando dados", Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Mapa dos entregadores", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("AO VIVO", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(10.dp))
         Card(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFE5ECF5))
+            modifier = Modifier.fillMaxWidth().height(230.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEF7))
         ) {
-            Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("MAPA", color = Navy, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("O mapa e o GPS serão conectados na próxima etapa.", color = Color.DarkGray)
+            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                Column(Modifier.align(Alignment.TopStart)) {
+                    Text("MAPA", color = Navy, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Área de acompanhamento da equipe", color = Muted, fontSize = 11.sp)
                 }
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MapMarker("1")
+                    MapMarker("2")
+                    MapMarker("3")
+                    MapMarker("4")
+                }
+                Text(
+                    "Mapa real e posições GPS serão ativados após configurar a chave do Google Maps e os celulares dos entregadores.",
+                    modifier = Modifier.align(Alignment.BottomStart),
+                    color = Muted,
+                    fontSize = 11.sp
+                )
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Entregadores", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        DriverStatus("Entregador 1", "Aguardando conexão")
-        DriverStatus("Entregador 2", "Aguardando conexão")
-        DriverStatus("Entregador 3", "Aguardando conexão")
-        DriverStatus("Entregador 4", "Aguardando conexão")
+
+        Spacer(Modifier.height(18.dp))
+        Text("Sua equipe", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Os status aparecerão quando os entregadores tiverem suas contas e o GPS ativado.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        (1..4).forEach { DriverStatus("Entregador $it", "Aguardando cadastro/conexão") }
+
+        Spacer(Modifier.height(18.dp))
+        Text("Módulos do sistema", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        ModuleRow("Entregas", "Pedidos, atribuição e acompanhamento")
+        ModuleRow("Estoque", "Depósito, veículos e vasilhames")
+        ModuleRow("Financeiro", "Recebimentos e fechamento de caixa")
+        ModuleRow("Mensagens", "Conversa com os entregadores")
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun SummaryCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Muted, fontSize = 12.sp)
+            Text(value, color = Navy, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(detail, color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun MapMarker(number: String) {
+    Box(
+        modifier = Modifier.size(38.dp).background(Blue, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(number, color = Color.White, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun DriverStatus(name: String, status: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(13.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(10.dp).background(Color(0xFF9AA6B5), CircleShape))
+            Spacer(Modifier.size(10.dp))
+            Column {
+                Text(name, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(status, color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleRow(title: String, description: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.padding(end = 10.dp).background(Color.LightGray, RoundedCornerShape(50)).padding(7.dp))
+        Box(Modifier.size(8.dp).background(Blue, CircleShape))
+        Spacer(Modifier.size(10.dp))
         Column {
-            Text(name, fontWeight = FontWeight.SemiBold)
-            Text(status, color = Color.Gray, fontSize = 12.sp)
+            Text(title, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(description, color = Muted, fontSize = 11.sp)
         }
     }
 }
