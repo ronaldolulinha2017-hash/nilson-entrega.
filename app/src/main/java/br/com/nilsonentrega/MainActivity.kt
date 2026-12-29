@@ -8,6 +8,11 @@ import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import androidx.compose.ui.viewinterop.AndroidView
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapView
@@ -15,12 +20,14 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.IconFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -227,6 +234,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
     val locationRepository = remember { LiveLocationRepository(context) }
     var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
     var locationMessage by remember { mutableStateOf("Conectando ao acompanhamento GPS...") }
+    var selectedDriverUid by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(locationRepository) {
         val registration = locationRepository.listen { result ->
@@ -272,7 +280,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
         Spacer(Modifier.height(6.dp))
         Text(locationMessage, color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
-        DriversLiveMap(liveDrivers)
+        DriversLiveMap(liveDrivers, selectedDriverUid)
         Spacer(Modifier.height(12.dp))
 
         if (liveDrivers.isEmpty()) {
@@ -304,7 +312,12 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
                                 )
                             )
                             Spacer(Modifier.size(9.dp))
-                            Text(driver.name, color = Navy, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(
+                                driver.name,
+                                color = if (selectedDriverUid == driver.uid) Blue else Navy,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).clickable { selectedDriverUid = driver.uid }
+                            )
                             Text(
                                 if (driver.active) "GPS ATIVO" else "GPS INATIVO",
                                 color = if (driver.active) Color(0xFF188653) else Muted,
@@ -355,7 +368,7 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
 }
 
 @Composable
-private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
+private fun DriversLiveMap(drivers: List<LiveDriverLocation>, selectedDriverUid: String?) {
     val context = LocalContext.current
     val mapView = remember(context) {
         MapLibre.getInstance(context)
@@ -363,6 +376,7 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
+    val courierIcon = remember(context) { IconFactory.getInstance(context).fromBitmap(createCourierMarkerBitmap()) }
 
     DisposableEffect(mapView) {
         mapView.onCreate(null)
@@ -381,7 +395,7 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
         }
     }
 
-    LaunchedEffect(drivers, map, styleReady) {
+    LaunchedEffect(drivers, map, styleReady, selectedDriverUid) {
         val currentMap = map
         if (currentMap != null && styleReady) {
             val valid = drivers.filter { it.latitude != null && it.longitude != null }
@@ -391,14 +405,16 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
                 currentMap.addMarker(
                     MarkerOptions()
                         .position(point)
+                        .icon(courierIcon)
                         .title(driver.name)
                         .snippet(if (driver.active) "GPS ativo" else "GPS inativo")
                 )
             }
             if (valid.isNotEmpty()) {
-                val centerLat = valid.mapNotNull { it.latitude }.average()
-                val centerLon = valid.mapNotNull { it.longitude }.average()
-                val zoom = if (valid.size == 1) 16.0 else 13.0
+                val selected = valid.firstOrNull { it.uid == selectedDriverUid }
+                val centerLat = selected?.latitude ?: valid.mapNotNull { it.latitude }.average()
+                val centerLon = selected?.longitude ?: valid.mapNotNull { it.longitude }.average()
+                val zoom = if (selected != null || valid.size == 1) 17.0 else 13.0
                 currentMap.animateCamera(
                     CameraUpdateFactory.newLatLngZoom(LatLng(centerLat, centerLon), zoom)
                 )
@@ -439,6 +455,41 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
             }
         }
     }
+}
+
+
+private fun createCourierMarkerBitmap(): Bitmap {
+    val bitmap = Bitmap.createBitmap(112, 132, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Sombra e rodas do veículo visto de cima.
+    paint.color = android.graphics.Color.argb(65, 0, 0, 0)
+    canvas.drawOval(RectF(18f, 112f, 94f, 126f), paint)
+    paint.color = android.graphics.Color.rgb(35, 39, 45)
+    canvas.drawRoundRect(RectF(15f, 30f, 30f, 52f), 5f, 5f, paint)
+    canvas.drawRoundRect(RectF(82f, 30f, 97f, 52f), 5f, 5f, paint)
+    canvas.drawRoundRect(RectF(15f, 82f, 30f, 104f), 5f, 5f, paint)
+    canvas.drawRoundRect(RectF(82f, 82f, 97f, 104f), 5f, 5f, paint)
+
+    // Carroceria clara e caçamba, em formato de picape compacta Ford Courier.
+    paint.color = android.graphics.Color.rgb(238, 241, 244)
+    canvas.drawRoundRect(RectF(25f, 12f, 87f, 116f), 13f, 13f, paint)
+    paint.color = android.graphics.Color.rgb(170, 181, 191)
+    canvas.drawRoundRect(RectF(31f, 19f, 81f, 45f), 5f, 5f, paint)
+    paint.color = android.graphics.Color.rgb(205, 213, 220)
+    canvas.drawRoundRect(RectF(31f, 50f, 81f, 83f), 6f, 6f, paint)
+    paint.color = android.graphics.Color.rgb(65, 104, 133)
+    canvas.drawRoundRect(RectF(33f, 54f, 79f, 79f), 5f, 5f, paint)
+    paint.color = android.graphics.Color.rgb(170, 181, 191)
+    canvas.drawRoundRect(RectF(31f, 87f, 81f, 108f), 4f, 4f, paint)
+    paint.color = android.graphics.Color.rgb(255, 246, 194)
+    canvas.drawRoundRect(RectF(29f, 12f, 42f, 17f), 2f, 2f, paint)
+    canvas.drawRoundRect(RectF(70f, 12f, 83f, 17f), 2f, 2f, paint)
+    paint.color = android.graphics.Color.rgb(190, 48, 43)
+    canvas.drawRoundRect(RectF(29f, 111f, 42f, 115f), 2f, 2f, paint)
+    canvas.drawRoundRect(RectF(70f, 111f, 83f, 115f), 2f, 2f, paint)
+    return bitmap
 }
 
 @Composable
