@@ -1,5 +1,8 @@
 name: Android build
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [ "main" ]
@@ -62,18 +65,27 @@ jobs:
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: nilsonupload
-        run: gradle :app:assembleRelease
+        run: gradle :app:assembleRelease -PversionCodeOverride=${GITHUB_RUN_NUMBER}
       - name: Build temporary debug APK (until release signing is configured)
         if: steps.signing.outputs.enabled != 'true'
         run: gradle :app:assembleDebug
+      - name: Prepare APK for updater
+        if: steps.signing.outputs.enabled == 'true'
+        run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/NilsonEntrega.apk
       - name: Save signed release APK
         if: steps.signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nilson-entrega-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/NilsonEntrega.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish update release
+        if: github.event_name == 'push' && steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "build-${GITHUB_RUN_NUMBER}" app/build/outputs/apk/release/NilsonEntrega.apk --title "Nilson Entrega 1.9.${GITHUB_RUN_NUMBER}" --notes "Atualização automática do Nilson Entrega." --latest
       - name: Save temporary debug APK
         if: steps.signing.outputs.enabled != 'true'
         uses: actions/upload-artifact@v4
