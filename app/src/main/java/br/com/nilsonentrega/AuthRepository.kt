@@ -18,6 +18,31 @@ class AuthRepository(context: Context) {
     private fun firebaseApp(): FirebaseApp? =
         FirebaseApp.getApps(appContext).firstOrNull()
 
+    fun restoreSession(onResult: (Result<UserProfile>?) -> Unit) {
+        val app = firebaseApp() ?: return onResult(null)
+        val auth = FirebaseAuth.getInstance(app)
+        val uid = auth.currentUser?.uid ?: return onResult(null)
+        FirebaseFirestore.getInstance(app).collection("users").document(uid).get()
+            .addOnSuccessListener { document ->
+                val role = document.getString("role")?.lowercase()
+                val active = document.getBoolean("active") == true
+                val name = document.getString("name") ?: "Usuário"
+                if (document.exists() && active && role in listOf("admin", "driver", "entregador")) {
+                    FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                        FirebaseFirestore.getInstance(app).collection("device_tokens").document(uid).set(
+                            mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
+                            com.google.firebase.firestore.SetOptions.merge()
+                        )
+                    }
+                    onResult(Result.success(UserProfile(name, role!!)))
+                } else {
+                    auth.signOut()
+                    onResult(null)
+                }
+            }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun signIn(email: String, password: String, onResult: (Result<UserProfile>) -> Unit) {
         val app = firebaseApp()
         if (app == null) {
