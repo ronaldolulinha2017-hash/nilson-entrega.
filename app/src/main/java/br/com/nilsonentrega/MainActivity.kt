@@ -357,12 +357,14 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
 @Composable
 private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
     val context = LocalContext.current
-    val mapView = remember(context) { MapView(context) }
+    val mapView = remember(context) {
+        MapLibre.getInstance(context)
+        MapView(context)
+    }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
 
     DisposableEffect(mapView) {
-        MapLibre.getInstance(context)
         mapView.onCreate(null)
         mapView.onStart()
         mapView.onResume()
