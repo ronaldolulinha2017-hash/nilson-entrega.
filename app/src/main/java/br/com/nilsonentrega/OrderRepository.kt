@@ -136,7 +136,8 @@ class OrderRepository(context: Context) {
                             changeDue = doc.getDouble("changeDue") ?: 0.0,
                         addressLatitude = doc.getDouble("addressLatitude"),
                         addressLongitude = doc.getDouble("addressLongitude"),
-                            driverHidden = doc.getBoolean("driverHidden") == true
+                        driverHidden = doc.getBoolean("driverHidden") == true,
+                        assignedDriverId = doc.getString("assignedDriverId") ?: ""
                         )
                     }.filterNot { it.driverHidden }.sortedBy { it.status }
                     onResult(Result.success(orders))
