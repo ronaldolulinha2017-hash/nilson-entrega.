@@ -1,27 +1,1046 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+package br.com.nilsonentrega
 
-    <application
-        android:allowBackup="true"
-        android:label="Nilson Entrega"
-        android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <service
-            android:name=".DriverLocationService"
-            android:exported="false"
-            android:foregroundServiceType="location" />
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
-</manifest>
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.location.Geocoder
+import java.util.Locale
+import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.content.Intent
+import android.net.Uri
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import androidx.compose.ui.viewinterop.AndroidView
+import org.maplibre.android.MapLibre
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.IconFactory
+import androidx.activity.compose.BackHandler
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import android.widget.Toast
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Navy = Color(0xFF142B4A)
+private val Blue = Color(0xFF246BCE)
+private val Background = Color(0xFFF4F6FA)
+private val Muted = Color(0xFF687589)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = lightColorScheme(
+                primary = Blue,
+                secondary = Navy,
+                background = Background,
+                surface = Color.White
+            )) {
+                NilsonEntregaApp()
+            }
+        }
+    }
+}
+
+private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS }
+
+@Composable
+fun NilsonEntregaApp() {
+    val context = LocalContext.current
+    val authRepository = remember { AuthRepository(context) }
+    val preferences = remember {
+        context.getSharedPreferences("nilson_entrega_preferences", Context.MODE_PRIVATE)
+    }
+    var savedEmail by remember {
+        mutableStateOf(preferences.getString("saved_email", "").orEmpty())
+    }
+    var role by remember { mutableStateOf(AppRole.LOGIN) }
+    var userName by remember { mutableStateOf("") }
+    var showExitDialog by remember { mutableStateOf(false) }
+    var lastBackPress by remember { mutableStateOf(0L) }
+
+    BackHandler {
+        if (showExitDialog) {
+            showExitDialog = false
+        } else if (role == AppRole.TEAM || role == AppRole.ORDERS) {
+            role = AppRole.ADMIN
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPress <= 2000L) {
+                showExitDialog = true
+            } else {
+                lastBackPress = now
+                Toast.makeText(context, "Pressione voltar novamente para sair.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Fechar aplicativo?") },
+            text = { Text("Deseja realmente sair do Nilson Entrega?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExitDialog = false
+                    (context as? Activity)?.finish()
+                }) { Text("Sim, fechar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) { Text("Continuar no aplicativo") }
+            }
+        )
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Background) {
+        when (role) {
+            AppRole.LOGIN -> LoginScreen(
+                initialEmail = savedEmail,
+                onLogin = { email, password, onResult ->
+                    authRepository.signIn(email, password) { result ->
+                        result.onSuccess { profile ->
+                            savedEmail = email.trim()
+                            preferences.edit().putString("saved_email", savedEmail).apply()
+                            userName = profile.name
+                            role = if (profile.role == "admin") AppRole.ADMIN else if (profile.role == "driver" || profile.role == "entregador") AppRole.DRIVER else AppRole.LOGIN
+                        }
+                        onResult(result.map { Unit })
+                    }
+                }
+            )
+            AppRole.ADMIN -> AdminHome(userName, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }) {
+                authRepository.signOut()
+                role = AppRole.LOGIN
+            }
+            AppRole.TEAM -> TeamScreen(onBack = { role = AppRole.ADMIN })
+            AppRole.ORDERS -> OrdersScreen(onBack = { role = AppRole.ADMIN })
+            AppRole.DRIVER -> DriverHome(userName) {
+                authRepository.signOut()
+                role = AppRole.LOGIN
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginScreen(
+    initialEmail: String,
+    onLogin: (String, String, (Result<Unit>) -> Unit) -> Unit
+) {
+    var email by remember { mutableStateOf(initialEmail) }
+    var password by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("Entre com seu e-mail e senha cadastrados.") }
+    var isLoading by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("NILSON", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("ENTREGA", color = Blue, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(28.dp))
+        Text("Acesse sua conta", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = email, onValueChange = { email = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("E-mail") },
+            singleLine = true, enabled = !isLoading
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Senha") },
+            singleLine = true, enabled = !isLoading,
+            visualTransformation = PasswordVisualTransformation()
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = {
+                if (email.isBlank() || password.isBlank()) {
+                    message = "Informe seu e-mail e sua senha."
+                } else {
+                    isLoading = true
+                    message = "Verificando conta e perfil..."
+                    onLogin(email.trim(), password) { result ->
+                        isLoading = false
+                        message = result.fold(
+                            onSuccess = { "Acesso autorizado." },
+                            onFailure = { it.localizedMessage ?: "Não foi possível entrar." }
+                        )
+                    }
+                }
+            },
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth().height(52.dp)
+        ) { Text(if (isLoading) "Entrando..." else "Entrar") }
+        Spacer(Modifier.height(12.dp))
+        Text(message, color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val locationRepository = remember { LiveLocationRepository(context) }
+    var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
+    var locationMessage by remember { mutableStateOf("Conectando ao acompanhamento GPS...") }
+    var selectedDriverUid by remember { mutableStateOf<String?>(null) }
+    var mapFullScreen by remember { mutableStateOf(false) }
+    BackHandler(enabled = mapFullScreen) { mapFullScreen = false }
+    val driverAddresses = remember { mutableStateMapOf<String, String>() }
+    val lastAddressLookup = remember { mutableMapOf<String, Pair<Pair<Double, Double>, Long>>() }
+
+    LaunchedEffect(liveDrivers) {
+        for (driver in liveDrivers) {
+            val lat = driver.latitude ?: continue
+            val lon = driver.longitude ?: continue
+            val now = System.currentTimeMillis()
+            val previous = lastAddressLookup[driver.uid]
+            val movedMeters = if (previous == null) Double.POSITIVE_INFINITY else {
+                val lat1 = Math.toRadians(previous.first.first)
+                val lat2 = Math.toRadians(lat)
+                val dLat = lat2 - lat1
+                val dLon = Math.toRadians(lon - previous.first.second)
+                val a = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
+                6371000.0 * 2 * atan2(sqrt(a), sqrt(1 - a))
+            }
+            val dueForRefresh = previous == null || movedMeters >= 100.0 || now - previous.second >= 180_000L
+            if (!dueForRefresh) continue
+
+            lastAddressLookup[driver.uid] = (lat to lon) to now
+            driverAddresses[driver.uid] = "Consultando endereço aproximado..."
+            val addressText = withContext(Dispatchers.IO) {
+                try {
+                    if (!Geocoder.isPresent()) return@withContext "Endereço não disponível neste aparelho."
+                    @Suppress("DEPRECATION")
+                    val results = Geocoder(context, Locale("pt", "BR")).getFromLocation(lat, lon, 1)
+                    val address = results?.firstOrNull()
+                        ?: return@withContext "Endereço não identificado nesta localização."
+                    val street = address.thoroughfare ?: address.featureName
+                    val number = address.subThoroughfare
+                    val neighborhood = address.subLocality ?: address.locality
+                    val main = listOfNotNull(street, number).filter { it.isNotBlank() }.joinToString(", ")
+                    val details = listOfNotNull(neighborhood, address.locality)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    when {
+                        main.isNotBlank() && details.isNotBlank() -> "$main · $details"
+                        main.isNotBlank() -> main
+                        details.isNotBlank() -> details
+                        else -> "Endereço não identificado nesta localização."
+                    }
+                } catch (_: Exception) {
+                    "Não foi possível consultar o endereço agora."
+                }
+            }
+            driverAddresses[driver.uid] = addressText
+        }
+    }
+
+    DisposableEffect(locationRepository) {
+        val registration = locationRepository.listen { result ->
+            result.onSuccess { drivers ->
+                liveDrivers = drivers
+                locationMessage = if (drivers.isEmpty()) {
+                    "Nenhum entregador enviou localização ainda."
+                } else {
+                    "${drivers.count { it.active }} entregador(es) com GPS ativo."
+                }
+            }.onFailure { error ->
+                locationMessage = error.localizedMessage ?: "Não foi possível carregar as localizações."
+            }
+        }
+        onDispose { registration?.remove() }
+    }
+
+    if (mapFullScreen) {
+        Box(Modifier.fillMaxSize()) {
+            DriversLiveMap(liveDrivers, selectedDriverUid, Modifier.fillMaxSize(), onExpand = {}, fullScreen = true)
+        }
+    } else {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Olá, $userName", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("Painel administrativo", color = Muted, fontSize = 13.sp)
+            }
+            Button(onClick = onBack) { Text("Sair") }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text("Visão geral", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryCard("Entregadores", liveDrivers.size.toString(), "com localização", Modifier.weight(1f))
+            SummaryCard("GPS ativo", liveDrivers.count { it.active }.toString(), "em compartilhamento", Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Localização dos entregadores", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("AO VIVO", color = Color(0xFF188653), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(locationMessage, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        DriversLiveMap(liveDrivers, selectedDriverUid, onExpand = { mapFullScreen = true })
+        Spacer(Modifier.height(12.dp))
+
+        if (liveDrivers.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Text(
+                    "Quando um entregador iniciar o GPS, a posição dele aparecerá aqui automaticamente.",
+                    modifier = Modifier.padding(16.dp),
+                    color = Muted,
+                    fontSize = 13.sp
+                )
+            }
+        } else {
+            liveDrivers.forEach { driver ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(10.dp).background(
+                                    if (driver.active) Color(0xFF188653) else Color(0xFF9AA6B5),
+                                    CircleShape
+                                )
+                            )
+                            Spacer(Modifier.size(9.dp))
+                            Text(
+                                driver.name,
+                                color = if (selectedDriverUid == driver.uid) Blue else Navy,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).clickable { selectedDriverUid = driver.uid }
+                            )
+                            Text(
+                                if (driver.active) "GPS ATIVO" else "GPS INATIVO",
+                                color = if (driver.active) Color(0xFF188653) else Muted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (driver.latitude != null && driver.longitude != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Endereço aproximado: ${driverAddresses[driver.uid] ?: "Aguardando consulta..."}",
+                                color = Blue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                "Lat: ${"%.5f".format(driver.latitude)} · Long: ${"%.5f".format(driver.longitude)}",
+                                color = Muted,
+                                fontSize = 11.sp
+                            )
+                            if (driver.accuracy != null) {
+                                Text("Precisão aproximada: ${driver.accuracy.toInt()} m", color = Muted, fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    val uri = Uri.parse("geo:${driver.latitude},${driver.longitude}?q=${driver.latitude},${driver.longitude}(${Uri.encode(driver.name)})")
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Abrir posição no Google Maps") }
+                        } else {
+                            Text("Aguardando a primeira posição GPS.", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text("Módulos do sistema", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenOrders, modifier = Modifier.fillMaxWidth()) { Text("Abrir módulo de entregas") }
+        Spacer(Modifier.height(8.dp))
+        ModuleRow("Entregas", "Pedidos, atribuição e acompanhamento")
+        ModuleRow("Estoque", "Depósito, veículos e vasilhames")
+        ModuleRow("Financeiro", "Recebimentos e fechamento de caixa")
+        ModuleRow("Mensagens", "Conversa com os entregadores")
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onOpenTeam, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text("Abrir equipe e consultar cadastros")
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+    }
+}
+
+@Composable
+private fun DriversLiveMap(
+    drivers: List<LiveDriverLocation>,
+    selectedDriverUid: String?,
+    modifier: Modifier = Modifier,
+    onExpand: () -> Unit = {},
+    fullScreen: Boolean = false
+) {
+    val context = LocalContext.current
+    val mapView = remember(context) {
+        MapLibre.getInstance(context)
+        MapView(context)
+    }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleReady by remember { mutableStateOf(false) }
+    val courierIcon = remember(context) { IconFactory.getInstance(context).fromBitmap(createCourierMarkerBitmap()) }
+
+    DisposableEffect(mapView) {
+        mapView.onCreate(null)
+        mapView.onStart()
+        mapView.onResume()
+        mapView.getMapAsync { readyMap ->
+            readyMap.addOnMapClickListener {
+                onExpand()
+                true
+            }
+            readyMap.uiSettings.apply {
+                isScrollGesturesEnabled = true
+                isZoomGesturesEnabled = true
+                isRotateGesturesEnabled = false
+                isTiltGesturesEnabled = false
+                isDoubleTapGesturesEnabled = false
+                isQuickZoomGesturesEnabled = false
+            }
+            readyMap.setStyle("https://tiles.openfreemap.org/styles/liberty") {
+                map = readyMap
+                styleReady = true
+            }
+        }
+        onDispose {
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(drivers, map, styleReady) {
+        val currentMap = map
+        if (currentMap != null && styleReady) {
+            currentMap.clear()
+            val valid = drivers.filter { it.latitude != null && it.longitude != null }
+            valid.forEach { driver ->
+                val point = LatLng(driver.latitude!!, driver.longitude!!)
+                currentMap.addMarker(
+                    MarkerOptions()
+                        .position(point)
+                        .icon(courierIcon)
+                        .title(driver.name)
+                        .snippet(if (driver.active) "GPS ativo" else "GPS inativo")
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(
+        map,
+        styleReady,
+        selectedDriverUid,
+        drivers.map { it.uid to (it.latitude != null && it.longitude != null) }
+    ) {
+        val currentMap = map
+        if (currentMap != null && styleReady) {
+            val valid = drivers.filter { it.latitude != null && it.longitude != null }
+            if (valid.isNotEmpty()) {
+                val selected = valid.firstOrNull { it.uid == selectedDriverUid }
+                val centerLat = selected?.latitude ?: valid.mapNotNull { it.latitude }.average()
+                val centerLon = selected?.longitude ?: valid.mapNotNull { it.longitude }.average()
+                val zoom = if (selected != null || valid.size == 1) 17.0 else 13.0
+                currentMap.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(centerLat, centerLon), zoom)
+                )
+            }
+        }
+    }
+
+    Card(
+        modifier = if (fullScreen) modifier.fillMaxSize() else modifier.fillMaxWidth().height(310.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EEF2))
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { mapView }
+            )
+            if (!styleReady) {
+                Text(
+                    "Carregando mapa…",
+                    modifier = Modifier.align(Alignment.Center)
+                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = Navy,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else if (drivers.none { it.latitude != null && it.longitude != null }) {
+                Text(
+                    "Mapa carregado · aguardando localização do entregador",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .padding(8.dp)
+                        .background(Color.White.copy(alpha = 0.94f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    color = Navy,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+
+private fun createCourierMarkerBitmap(): Bitmap {
+    val bitmap = Bitmap.createBitmap(112, 132, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Sombra e rodas do veículo visto de cima.
+    paint.color = android.graphics.Color.argb(65, 0, 0, 0)
+    canvas.drawOval(RectF(18f, 112f, 94f, 126f), paint)
+    paint.color = android.graphics.Color.rgb(35, 39, 45)
+    canvas.drawRoundRect(RectF(15f, 30f, 30f, 52f), 5f, 5f, paint)
+    canvas.drawRoundRect(RectF(82f, 30f, 97f, 52f), 5f, 5f, paint)
+    canvas.drawRoundRect(RectF(15f, 82f, 30f, 104f), 5f, 5f, paint)
+    canvas.drawRoundRect(RectF(82f, 82f, 97f, 104f), 5f, 5f, paint)
+
+    // Carroceria clara e caçamba, em formato de picape compacta Ford Courier.
+    paint.color = android.graphics.Color.rgb(238, 241, 244)
+    canvas.drawRoundRect(RectF(25f, 12f, 87f, 116f), 13f, 13f, paint)
+    paint.color = android.graphics.Color.rgb(170, 181, 191)
+    canvas.drawRoundRect(RectF(31f, 19f, 81f, 45f), 5f, 5f, paint)
+    paint.color = android.graphics.Color.rgb(205, 213, 220)
+    canvas.drawRoundRect(RectF(31f, 50f, 81f, 83f), 6f, 6f, paint)
+    paint.color = android.graphics.Color.rgb(65, 104, 133)
+    canvas.drawRoundRect(RectF(33f, 54f, 79f, 79f), 5f, 5f, paint)
+    paint.color = android.graphics.Color.rgb(170, 181, 191)
+    canvas.drawRoundRect(RectF(31f, 87f, 81f, 108f), 4f, 4f, paint)
+    paint.color = android.graphics.Color.rgb(255, 246, 194)
+    canvas.drawRoundRect(RectF(29f, 12f, 42f, 17f), 2f, 2f, paint)
+    canvas.drawRoundRect(RectF(70f, 12f, 83f, 17f), 2f, 2f, paint)
+    paint.color = android.graphics.Color.rgb(190, 48, 43)
+    canvas.drawRoundRect(RectF(29f, 111f, 42f, 115f), 2f, 2f, paint)
+    canvas.drawRoundRect(RectF(70f, 111f, 83f, 115f), 2f, 2f, paint)
+    return bitmap
+}
+
+@Composable
+private fun SummaryCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Muted, fontSize = 12.sp)
+            Text(value, color = Navy, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(detail, color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun MapMarker(number: String) {
+    Box(
+        modifier = Modifier.size(38.dp).background(Blue, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(number, color = Color.White, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun DriverStatus(name: String, status: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(13.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(10.dp).background(Color(0xFF9AA6B5), CircleShape))
+            Spacer(Modifier.size(10.dp))
+            Column {
+                Text(name, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(status, color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleRow(title: String, description: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).background(Blue, CircleShape))
+        Spacer(Modifier.size(10.dp))
+        Column {
+            Text(title, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(description, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun TeamScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember { TeamRepository(context) }
+    var members by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    var message by remember { mutableStateOf("Carregando equipe...") }
+    var loading by remember { mutableStateOf(true) }
+
+    fun refresh() {
+        loading = true
+        message = "Atualizando cadastros..."
+        repository.loadMembers { result ->
+            loading = false
+            result.onSuccess { list ->
+                members = list
+                message = if (list.isEmpty()) "Nenhum perfil cadastrado além do acesso atual." else "${list.size} perfil(is) encontrado(s)."
+            }.onFailure { error ->
+                message = error.localizedMessage ?: "Não foi possível carregar a equipe."
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Equipe", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Perfis cadastrados no Firebase", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onBack) { Text("Voltar") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = { refresh() }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+            Text(if (loading) "Carregando..." else "Atualizar lista")
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(message, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        members.forEach { member ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(member.name, color = Navy, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(if (member.active) "ATIVO" else "INATIVO", color = if (member.active) Color(0xFF188653) else Color(0xFFB54747), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (member.email.isNotBlank()) Text(member.email, color = Muted, fontSize = 12.sp)
+                    Text("Função: ${member.role}", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Por segurança, esta tela é somente de consulta. A criação de contas e a definição de permissões serão feitas por um fluxo administrativo protegido.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+
+@Composable
+private fun OrdersScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember { OrderRepository(context) }
+    var customer by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var neighborhood by remember { mutableStateOf("") }
+    var products by remember { mutableStateOf("") }
+    var total by remember { mutableStateOf("") }
+    var payment by remember { mutableStateOf("Dinheiro") }
+    var notes by remember { mutableStateOf("") }
+    var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
+    var drivers by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    var assigningOrderId by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("Carregando pedidos...") }
+    var loading by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        message = "Atualizando pedidos..."
+        repository.loadOrders { result ->
+            result.onSuccess {
+                orders = it
+                message = "${it.size} pedido(s) cadastrado(s)."
+            }.onFailure {
+                message = it.localizedMessage ?: "Não foi possível carregar os pedidos. Verifique as regras do Firestore."
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        refresh()
+        TeamRepository(context).loadMembers { result ->
+            result.onSuccess { list ->
+                drivers = list.filter { it.active && (it.role == "driver" || it.role == "entregador") }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Entregas", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Cadastro e consulta de pedidos", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onBack) { Text("Voltar") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Novo pedido", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(customer, { customer = it }, Modifier.fillMaxWidth(), label = { Text("Nome do cliente") }, singleLine = true)
+        OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Telefone") }, singleLine = true)
+        OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Endereço completo") })
+        OutlinedTextField(neighborhood, { neighborhood = it }, Modifier.fillMaxWidth(), label = { Text("Bairro") }, singleLine = true)
+        OutlinedTextField(products, { products = it }, Modifier.fillMaxWidth(), label = { Text("Produtos e quantidades") }, minLines = 2)
+        OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Valor total (ex.: 35,00)") }, singleLine = true)
+        OutlinedTextField(payment, { payment = it }, Modifier.fillMaxWidth(), label = { Text("Forma de pagamento") }, singleLine = true)
+        OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Observações (opcional)") }, minLines = 2)
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                val amount = total.trim().replace(",", ".").toDoubleOrNull()
+                if (customer.isBlank() || address.isBlank() || products.isBlank() || amount == null || amount < 0) {
+                    message = "Preencha cliente, endereço, produtos e um valor válido."
+                } else {
+                    loading = true
+                    message = "Salvando pedido..."
+                    repository.createOrder(customer, phone, address, neighborhood, products, amount, payment, notes) { result ->
+                        loading = false
+                        result.onSuccess {
+                            customer = ""; phone = ""; address = ""; neighborhood = ""
+                            products = ""; total = ""; notes = ""
+                            message = "Pedido salvo com sucesso."
+                            refresh()
+                        }.onFailure {
+                            message = it.localizedMessage ?: "Falha ao salvar. Verifique as regras do Firestore."
+                        }
+                    }
+                }
+            },
+            enabled = !loading,
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) { Text(if (loading) "Salvando..." else "Salvar pedido") }
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Pedidos cadastrados", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Button(onClick = { refresh() }) { Text("Atualizar") }
+        }
+        orders.forEach { order ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold)
+                    Text("${order.address} · ${order.neighborhood}", color = Muted, fontSize = 12.sp)
+                    Text(order.products, color = Navy, fontSize = 13.sp)
+                    Text("R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
+                    if (order.assignedDriverName.isNotBlank()) Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
+                    if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
+                    if (order.status == "concluida") {
+                        Text("Pagamento recebido: ${order.paymentMethodFinal} · R$ ${"%.2f".format(order.amountReceived)}", color = Blue, fontSize = 12.sp)
+                        if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
+                    }
+                    if (order.status == "aguardando_atribuicao") {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { assigningOrderId = if (assigningOrderId == order.id) null else order.id },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (assigningOrderId == order.id) "Fechar seleção" else "Escolher entregador") }
+                        if (assigningOrderId == order.id) {
+                            if (drivers.isEmpty()) {
+                                Text("Nenhum entregador ativo cadastrado. Cadastre o perfil do entregador com função driver ou entregador para poder atribuir.", color = Muted, fontSize = 11.sp)
+                            } else {
+                                Text("Selecione quem fará esta entrega:", color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                drivers.forEach { driver ->
+                                    Button(
+                                        onClick = {
+                                            loading = true
+                                            message = "Atribuindo pedido para ${driver.name}..."
+                                            repository.assignOrder(order.id, driver.id, driver.name) { result ->
+                                                loading = false
+                                                result.onSuccess {
+                                                    assigningOrderId = null
+                                                    message = "Pedido atribuído a ${driver.name}. Aguardando aceite."
+                                                    refresh()
+                                                }.onFailure {
+                                                    message = it.localizedMessage ?: "Não foi possível atribuir o pedido."
+                                                }
+                                            }
+                                        },
+                                        enabled = !loading,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                                    ) { Text(driver.name) }
+                                }
+                            }
+                        }
+                    } else if (order.status == "aguardando_aceite") {
+                        Text("Entregador: pedido enviado para aceite.", color = Blue, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("A atribuição manual envia o pedido para o entregador selecionado. O aceite ou a recusa pelo entregador será ativado na próxima etapa.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun DriverHome(userName: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember { OrderRepository(context) }
+    var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
+    var message by remember { mutableStateOf("Carregando suas entregas...") }
+    var loading by remember { mutableStateOf(false) }
+    var refusalReasons by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var receivedAmounts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var finalPaymentMethods by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var gpsActive by remember { mutableStateOf(false) }
+
+    fun startGps() {
+        val intent = Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+        gpsActive = true
+        message = "GPS do turno ativado. Sua localização será compartilhada com o administrador."
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true || permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            startGps()
+        } else {
+            message = "Permita o acesso à localização para ativar o GPS do turno."
+        }
+    }
+
+    fun refresh() {
+        message = "Atualizando suas entregas..."
+        repository.loadAssignedOrders { result ->
+            result.onSuccess {
+                orders = it
+                message = "${it.size} entrega(s) atribuída(s)."
+            }.onFailure {
+                message = it.localizedMessage ?: "Não foi possível carregar suas entregas."
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Olá, $userName", color = Navy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Área do entregador", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onBack) { Text("Sair") }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("GPS do turno", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(if (gpsActive) "Localização compartilhada com o administrador." else "Ative o GPS ao começar o turno. O serviço permanece ativo com uma notificação.", color = Muted, fontSize = 12.sp)
+        Button(onClick = {
+            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (fine || coarse) startGps() else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (gpsActive) "GPS ativo" else "Iniciar compartilhamento GPS") }
+        Button(onClick = {
+            context.stopService(Intent(context, DriverLocationService::class.java))
+            gpsActive = false
+            message = "GPS do turno desligado."
+        }, modifier = Modifier.fillMaxWidth()) { Text("Encerrar GPS do turno") }
+        Spacer(Modifier.height(12.dp))
+        Text("Minhas entregas", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar entregas") }
+        Text(message, color = Muted, fontSize = 12.sp)
+        orders.forEach { order ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Muted, fontSize = 12.sp)
+                    Text(order.products, color = Navy, fontSize = 13.sp)
+                    Text("Total: R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 12.sp)
+                    if (order.status == "aguardando_aceite") {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                loading = true
+                                repository.respondToOrder(order.id, true, "") { result ->
+                                    loading = false
+                                    result.onSuccess { message = "Entrega aceita."; refresh() }
+                                        .onFailure { message = it.localizedMessage ?: "Não foi possível aceitar." }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Aceitar entrega") }
+                        OutlinedTextField(
+                            value = refusalReasons[order.id] ?: "",
+                            onValueChange = { refusalReasons = refusalReasons + (order.id to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Motivo obrigatório para recusar") },
+                            minLines = 2
+                        )
+                        Button(
+                            onClick = {
+                                val reason = refusalReasons[order.id]?.trim().orEmpty()
+                                if (reason.isBlank()) {
+                                    message = "Informe o motivo da recusa."
+                                } else {
+                                    loading = true
+                                    repository.respondToOrder(order.id, false, reason) { result ->
+                                        loading = false
+                                        result.onSuccess { message = "Recusa enviada ao ADM."; refresh() }
+                                            .onFailure { message = it.localizedMessage ?: "Não foi possível recusar." }
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Recusar entrega") }
+                    }
+                    if (order.status == "aceita") {
+                        Button(
+                            onClick = {
+                                loading = true
+                                repository.updateDeliveryProgress(order.id, "a_caminho") { result ->
+                                    loading = false
+                                    result.onSuccess { message = "Rota iniciada."; refresh() }
+                                        .onFailure { message = it.localizedMessage ?: "Não foi possível iniciar a rota." }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Iniciar rota") }
+                    }
+                    if (order.status == "a_caminho") {
+                        Text("Finalizar entrega", color = Navy, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = finalPaymentMethods[order.id] ?: order.paymentMethod,
+                            onValueChange = { finalPaymentMethods = finalPaymentMethods + (order.id to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Forma de pagamento recebida") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = receivedAmounts[order.id] ?: "",
+                            onValueChange = { receivedAmounts = receivedAmounts + (order.id to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Valor recebido (ex.: 40,00)") },
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                val method = (finalPaymentMethods[order.id] ?: order.paymentMethod).trim()
+                                val amount = (receivedAmounts[order.id] ?: "").trim().replace(",", ".").toDoubleOrNull()
+                                if (method.isBlank() || amount == null || amount < order.total) {
+                                    message = "Informe a forma de pagamento e um valor recebido igual ou maior que o total (R$ ${"%.2f".format(order.total)})."
+                                } else {
+                                    loading = true
+                                    repository.updateDeliveryProgress(order.id, "concluida", method, amount, order.total) { result ->
+                                        loading = false
+                                        result.onSuccess {
+                                            message = if (method.equals("Dinheiro", true) && amount > order.total)
+                                                "Entrega concluída. Troco: R$ ${"%.2f".format(amount - order.total)}."
+                                            else "Entrega concluída e pagamento registrado."
+                                            refresh()
+                                        }.onFailure { message = it.localizedMessage ?: "Não foi possível concluir a entrega." }
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Confirmar conclusão") }
+                    }
+                    if (order.status == "concluida") {
+                        Text("Concluída · ${order.paymentMethodFinal} · recebido R$ ${"%.2f".format(order.amountReceived)}", color = Color(0xFF188653), fontSize = 12.sp)
+                        if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
+                    }
+                    if (order.status == "recusada" && order.refusalReason.isNotBlank()) {
+                        Text("Motivo registrado: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("O GPS funciona enquanto o turno estiver ativo. Encerre o compartilhamento ao terminar o expediente. O mapa administrativo será conectado na próxima etapa.", color = Muted, fontSize = 11.sp)
+    }
+}
