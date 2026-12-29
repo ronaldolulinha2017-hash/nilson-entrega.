@@ -73,7 +73,7 @@ class AuthRepository(context: Context) {
                         val role = document.getString("role")?.lowercase()
                         val name = document.getString("name") ?: "Usuário"
 
-                        if (!document.exists() || !active || role !in listOf("admin", "driver")) {
+                        if (!document.exists() || !active || role !in listOf("admin", "driver", "entregador")) {
                             auth.signOut()
                             onResult(Result.failure(Exception(
                                 "Perfil não encontrado, inativo ou sem função válida. Fale com o administrador."
