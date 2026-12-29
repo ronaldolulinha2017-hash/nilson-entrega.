@@ -12,8 +12,8 @@ android {
         applicationId = "br.com.nilsonentrega"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildFeatures {
@@ -29,5 +29,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    // Firebase Authentication: será ativado após cadastrar o app no Firebase.
+    implementation(platform("com.google.firebase:firebase-bom:33.12.0"))
+    implementation("com.google.firebase:firebase-auth")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
