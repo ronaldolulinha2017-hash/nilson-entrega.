@@ -409,7 +409,7 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
                         <body>
                           <div id="map">
                             <div id="empty">Aguardando coordenadas GPS do entregador…</div>
-                            <div id="note">© OpenStreetMap</div>
+                            <div id="note">© OpenStreetMap · © CARTO</div>
                           </div>
                           <script>
                             const root=document.getElementById('map');
@@ -445,7 +445,7 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
                                   const img=document.createElement('img');
                                   img.className='tile';
                                   img.alt='';
-                                  img.src='https://tile.openstreetmap.org/'+zoom+'/'+((x%count+count)%count)+'/'+y+'.png';
+                                  const tileX=((x%count+count)%count);img.src='https://a.basemaps.cartocdn.com/rastertiles/voyager/'+zoom+'/'+tileX+'/'+y+'.png';img.onerror=function(){if(!this.dataset.fallback){this.dataset.fallback='osm';this.src='https://tile.openstreetmap.org/'+zoom+'/'+tileX+'/'+y+'.png';}else{this.style.display='none'}};
                                   img.style.left=(x*256-left)+'px';
                                   img.style.top=(y*256-top)+'px';
                                   img.onerror=function(){this.style.display='none'};
