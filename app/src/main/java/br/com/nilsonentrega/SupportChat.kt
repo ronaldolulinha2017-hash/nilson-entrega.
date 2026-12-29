@@ -208,9 +208,9 @@ fun SupportChatScreen(adminName: String, onBack: () -> Unit) {
         if (selected == null) {
             conversations.forEach { conversation ->
                 Card(
-                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    onClick = { selected = conversation; messages = emptyList() }
+                    onClick = { selected = conversation; messages = emptyList() },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardSurface)
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(conversation.driverName, color = Navy, fontWeight = FontWeight.Bold)
