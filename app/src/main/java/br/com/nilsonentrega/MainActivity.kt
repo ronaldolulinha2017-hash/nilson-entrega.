@@ -8,11 +8,13 @@ import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import org.json.JSONArray
-import org.json.JSONObject
 import androidx.compose.ui.viewinterop.AndroidView
+import org.maplibre.android.MapLibre
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.annotations.MarkerOptions
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -354,18 +356,52 @@ private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onOpenOrders: ()
 
 @Composable
 private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
-    val mapData = remember(drivers) {
-        val array = JSONArray()
-        drivers.filter { it.latitude != null && it.longitude != null }.forEach { driver ->
-            array.put(
-                JSONObject()
-                    .put("name", driver.name)
-                    .put("lat", driver.latitude)
-                    .put("lon", driver.longitude)
-                    .put("active", driver.active)
-            )
+    val context = LocalContext.current
+    val mapView = remember(context) { MapView(context) }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleReady by remember { mutableStateOf(false) }
+
+    DisposableEffect(mapView) {
+        MapLibre.getInstance(context)
+        mapView.onCreate(null)
+        mapView.onStart()
+        mapView.onResume()
+        mapView.getMapAsync { readyMap ->
+            readyMap.setStyle("https://tiles.openfreemap.org/styles/liberty") {
+                map = readyMap
+                styleReady = true
+            }
         }
-        array.toString()
+        onDispose {
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(drivers, map, styleReady) {
+        val currentMap = map
+        if (currentMap != null && styleReady) {
+            val valid = drivers.filter { it.latitude != null && it.longitude != null }
+            currentMap.clear()
+            valid.forEach { driver ->
+                val point = LatLng(driver.latitude!!, driver.longitude!!)
+                currentMap.addMarker(
+                    MarkerOptions()
+                        .position(point)
+                        .title(driver.name)
+                        .snippet(if (driver.active) "GPS ativo" else "GPS inativo")
+                )
+            }
+            if (valid.isNotEmpty()) {
+                val centerLat = valid.mapNotNull { it.latitude }.average()
+                val centerLon = valid.mapNotNull { it.longitude }.average()
+                val zoom = if (valid.size == 1) 16.0 else 13.0
+                currentMap.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(centerLat, centerLon), zoom)
+                )
+            }
+        }
     }
 
     Card(
@@ -373,117 +409,33 @@ private fun DriversLiveMap(drivers: List<LiveDriverLocation>) {
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EEF2))
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    setBackgroundColor(android.graphics.Color.rgb(232, 238, 242))
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, url: String) {
-                            val latest = view.tag as? String ?: "[]"
-                            view.evaluateJavascript("updateDrivers($latest)", null)
-                        }
-                    }
-                    tag = mapData
-                    val html = """
-                        <!doctype html>
-                        <html>
-                        <head>
-                          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-                          <style>
-                            *{box-sizing:border-box}
-                            html,body,#map{height:100%;width:100%;margin:0;padding:0;overflow:hidden}
-                            #map{position:relative;background:#e8eef2;font-family:Arial,sans-serif}
-                            .tile{position:absolute;width:256px;height:256px}
-                            .pin{position:absolute;transform:translate(-50%,-100%);z-index:5;text-align:center;white-space:nowrap}
-                            .dot{display:inline-block;background:#1769d2;color:white;border:3px solid white;border-radius:18px 18px 18px 2px;padding:7px 10px;font-size:12px;font-weight:bold;box-shadow:0 2px 7px #555}
-                            .inactive{background:#788695}
-                            .label{display:block;margin-top:3px;background:white;color:#142b4a;border-radius:5px;padding:3px 6px;font-size:11px;box-shadow:0 1px 4px #777}
-                            #note{position:absolute;left:6px;bottom:5px;z-index:8;background:#ffffffdd;color:#344054;padding:3px 6px;border-radius:4px;font-size:9px}
-                            #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#344054;font-size:13px;text-align:center;padding:20px;z-index:2}
-                          </style>
-                        </head>
-                        <body>
-                          <div id="map">
-                            <div id="empty">Aguardando coordenadas GPS do entregador…</div>
-                            <div id="note">© OpenStreetMap · © CARTO</div>
-                          </div>
-                          <script>
-                            const root=document.getElementById('map');
-                            const empty=document.getElementById('empty');
-                            function worldPoint(lat,lon,z){
-                              const size=256*Math.pow(2,z);
-                              const sin=Math.sin(lat*Math.PI/180);
-                              return {
-                                x:(lon+180)/360*size,
-                                y:(0.5-Math.log((1+sin)/(1-sin))/(4*Math.PI))*size
-                              };
-                            }
-                            window.updateDrivers=function(items){
-                              root.querySelectorAll('.tile,.pin').forEach(e=>e.remove());
-                              const valid=(items||[]).filter(d=>Number.isFinite(d.lat)&&Number.isFinite(d.lon));
-                              empty.style.display=valid.length?'none':'flex';
-                              if(!valid.length)return;
-                              const box=root.getBoundingClientRect();
-                              const zoom=valid.length===1?16:14;
-                              const centerLat=valid.reduce((s,d)=>s+d.lat,0)/valid.length;
-                              const centerLon=valid.reduce((s,d)=>s+d.lon,0)/valid.length;
-                              const center=worldPoint(centerLat,centerLon,zoom);
-                              const left=center.x-box.width/2;
-                              const top=center.y-box.height/2;
-                              const minX=Math.floor(left/256)-1;
-                              const maxX=Math.floor((left+box.width)/256)+1;
-                              const minY=Math.floor(top/256)-1;
-                              const maxY=Math.floor((top+box.height)/256)+1;
-                              const count=Math.pow(2,zoom);
-                              for(let x=minX;x<=maxX;x++){
-                                for(let y=minY;y<=maxY;y++){
-                                  if(y<0||y>=count)continue;
-                                  const img=document.createElement('img');
-                                  img.className='tile';
-                                  img.alt='';
-                                  const tileX=((x%count+count)%count);img.src='https://a.basemaps.cartocdn.com/rastertiles/voyager/'+zoom+'/'+tileX+'/'+y+'.png';img.onerror=function(){if(!this.dataset.fallback){this.dataset.fallback='osm';this.src='https://tile.openstreetmap.org/'+zoom+'/'+tileX+'/'+y+'.png';}else{this.style.display='none'}};
-                                  img.style.left=(x*256-left)+'px';
-                                  img.style.top=(y*256-top)+'px';
-                                  img.onerror=function(){this.style.display='none'};
-                                  root.appendChild(img);
-                                }
-                              }
-                              valid.forEach(d=>{
-                                const p=worldPoint(d.lat,d.lon,zoom);
-                                const marker=document.createElement('div');
-                                marker.className='pin';
-                                marker.style.left=(p.x-left)+'px';
-                                marker.style.top=(p.y-top)+'px';
-                                const dot=document.createElement('span');
-                                dot.className='dot'+(d.active?'':' inactive');
-                                dot.textContent='●';
-                                const label=document.createElement('span');
-                                label.className='label';
-                                label.textContent=(d.name||'Entregador')+(d.active?' · GPS ativo':' · GPS inativo');
-                                marker.appendChild(dot);
-                                marker.appendChild(label);
-                                root.appendChild(marker);
-                              });
-                            };
-                            window.addEventListener('resize',()=>window.updateDrivers(window.lastItems||[]));
-                            const original=window.updateDrivers;
-                            window.updateDrivers=function(items){window.lastItems=items;original(items)};
-                          </script>
-                        </body>
-                        </html>
-                    """.trimIndent()
-                    loadDataWithBaseURL("https://nilsonentrega.local/", html, "text/html", "UTF-8", null)
-                }
-            },
-            update = { webView ->
-                webView.tag = mapData
-                webView.evaluateJavascript("if(window.updateDrivers){window.updateDrivers($mapData)}", null)
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { mapView }
+            )
+            if (!styleReady) {
+                Text(
+                    "Carregando mapa…",
+                    modifier = Modifier.align(Alignment.Center)
+                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = Navy,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else if (drivers.none { it.latitude != null && it.longitude != null }) {
+                Text(
+                    "Mapa carregado · aguardando localização do entregador",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .padding(8.dp)
+                        .background(Color.White.copy(alpha = 0.94f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    color = Navy,
+                    fontSize = 11.sp
+                )
             }
-        )
+        }
     }
 }
 
