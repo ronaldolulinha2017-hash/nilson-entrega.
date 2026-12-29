@@ -12,6 +12,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
     }
 
+    function isAssignedDriver() {
+      return signedIn()
+        && resource.data.assignedDriverId == request.auth.uid
+        && resource.data.status == 'aguardando_aceite';
+    }
+
     match /users/{userId} {
       allow read: if signedIn()
         && (request.auth.uid == userId || isActiveAdmin());
@@ -28,9 +34,25 @@ service cloud.firestore {
         && request.resource.data.products is string
         && request.resource.data.total is number
         && request.resource.data.total >= 0;
+
       allow read: if isActiveAdmin()
         || (signedIn() && resource.data.assignedDriverId == request.auth.uid);
-      allow update, delete: if isActiveAdmin();
+
+      allow update: if isActiveAdmin()
+        || (
+          isAssignedDriver()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt'])
+          && request.resource.data.status == 'aceita'
+        )
+        || (
+          isAssignedDriver()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'refusalReason', 'refusedAt'])
+          && request.resource.data.status == 'recusada'
+          && request.resource.data.refusalReason is string
+          && request.resource.data.refusalReason.size() > 0
+        );
+
+      allow delete: if isActiveAdmin();
     }
   }
 }
