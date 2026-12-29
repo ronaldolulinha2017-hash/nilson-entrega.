@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -288,6 +289,68 @@ private fun ModuleRow(title: String, description: String) {
             Text(title, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(description, color = Muted, fontSize = 11.sp)
         }
+    }
+}
+
+
+@Composable
+private fun TeamScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember { TeamRepository(context) }
+    var members by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    var message by remember { mutableStateOf("Carregando equipe...") }
+    var loading by remember { mutableStateOf(true) }
+
+    fun refresh() {
+        loading = true
+        message = "Atualizando cadastros..."
+        repository.loadMembers { result ->
+            loading = false
+            result.onSuccess { list ->
+                members = list
+                message = if (list.isEmpty()) "Nenhum perfil cadastrado além do acesso atual." else "${list.size} perfil(is) encontrado(s)."
+            }.onFailure { error ->
+                message = error.localizedMessage ?: "Não foi possível carregar a equipe."
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Equipe", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Perfis cadastrados no Firebase", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onBack) { Text("Voltar") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = { refresh() }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+            Text(if (loading) "Carregando..." else "Atualizar lista")
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(message, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        members.forEach { member ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(member.name, color = Navy, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(if (member.active) "ATIVO" else "INATIVO", color = if (member.active) Color(0xFF188653) else Color(0xFFB54747), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (member.email.isNotBlank()) Text(member.email, color = Muted, fontSize = 12.sp)
+                    Text("Função: ${member.role}", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Por segurança, esta tela é somente de consulta. A criação de contas e a definição de permissões serão feitas por um fluxo administrativo protegido.", color = Muted, fontSize = 11.sp)
     }
 }
 
