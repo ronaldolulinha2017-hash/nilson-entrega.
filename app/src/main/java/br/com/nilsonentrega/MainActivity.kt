@@ -1048,355 +1048,40 @@ private fun OrdersScreen(onBack: () -> Unit) {
             Button(onClick = { refresh() }) { Text("Atualizar") }
         }
         orders.forEach { order ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold)
-                    Text("${order.address} · ${order.neighborhood}", color = Muted, fontSize = 12.sp)
-                    Text(order.products, color = Navy, fontSize = 13.sp)
-                    Text("R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 11.sp)
-                    if (order.assignedDriverName.isNotBlank()) Text("Entregador: ${order.assignedDriverName}", color = Blue, fontSize = 12.sp)
-                    if (order.refusalReason.isNotBlank()) Text("Motivo da recusa: ${order.refusalReason}", color = Color(0xFFB54747), fontSize = 12.sp)
-                    if (order.status.lowercase() in listOf("recusada", "cancelada", "cancelado", "cancelada pelo cliente", "cancelado pelo cliente")) {
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { deleteConfirmation = order },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Apagar entrega recusada / cancelada") }
+            Card(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = CardSurface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("CLIENTE", color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Column(Modifier.fillMaxWidth().background(LightBlue, RoundedCornerShape(14.dp)).padding(13.dp)) {
+                        Text("ENDEREÇO DA ENTREGA", color = Blue, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
-                    if (order.status == "concluida") {
-                        Text("Pagamento recebido: ${order.paymentMethodFinal} · R$ ${"%.2f".format(order.amountReceived)}", color = Blue, fontSize = 12.sp)
-                        if (order.changeDue > 0) Text("Troco: R$ ${"%.2f".format(order.changeDue)}", color = Navy, fontSize = 12.sp)
-                    }
-                    if (order.status == "aguardando_atribuicao") {
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { assigningOrderId = if (assigningOrderId == order.id) null else order.id },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (assigningOrderId == order.id) "Fechar seleção" else "Escolher entregador") }
-                        if (assigningOrderId == order.id) {
-                            if (drivers.isEmpty()) {
-                                Text("Nenhum entregador ativo cadastrado. Cadastre o perfil do entregador com função driver ou entregador para poder atribuir.", color = Muted, fontSize = 11.sp)
-                            } else {
-                                Text("Selecione quem fará esta entrega:", color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                drivers.forEach { driver ->
-                                    Button(
-                                        onClick = {
-                                            loading = true
-                                            message = "Atribuindo pedido para ${driver.name}..."
-                                            repository.assignOrder(order.id, driver.id, driver.name) { result ->
-                                                loading = false
-                                                result.onSuccess {
-                                                    assigningOrderId = null
-                                                    message = "Pedido atribuído a ${driver.name}. Aguardando aceite."
-                                                    refresh()
-                                                }.onFailure {
-                                                    message = it.localizedMessage ?: "Não foi possível atribuir o pedido."
-                                                }
-                                            }
-                                        },
-                                        enabled = !loading,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                                    ) { Text(driver.name) }
-                                }
-                            }
-                        }
-                    } else if (order.status == "aguardando_aceite") {
-                        Text("Entregador: pedido enviado para aceite.", color = Blue, fontSize = 11.sp)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("A atribuição manual envia o pedido para o entregador selecionado. O aceite ou a recusa pelo entregador será ativado na próxima etapa.", color = Muted, fontSize = 11.sp)
-    }
-    deleteConfirmation?.let { selected ->
-        AlertDialog(
-            onDismissRequest = { deleteConfirmation = null },
-            title = { Text("Apagar esta entrega?") },
-            text = { Text("A entrega de ${selected.customerName} será excluída permanentemente do gerenciador.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    loading = true
-                    repository.deleteOrder(selected.id) { result ->
-                        loading = false
-                        result.onSuccess {
-                            deleteConfirmation = null
-                            message = "Entrega apagada."
-                            refresh()
-                        }.onFailure { error ->
-                            message = error.localizedMessage ?: "Não foi possível apagar a entrega."
-                        }
-                    }
-                }, enabled = !loading) { Text("Apagar") }
-            },
-            dismissButton = { TextButton(onClick = { deleteConfirmation = null }) { Text("Cancelar") } }
-        )
-    }
-}
-
-@Composable
-private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val repository = remember { OrderRepository(context) }
-    var orders by remember { mutableStateOf<List<DeliveryOrder>>(emptyList()) }
-    var message by remember { mutableStateOf("Carregando suas entregas...") }
-    var loading by remember { mutableStateOf(false) }
-    var refusalReasons by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var receivedAmounts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var finalPaymentMethods by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var incomingDelivery by remember { mutableStateOf<DeliveryOrder?>(null) }
-    var gpsActive by remember { mutableStateOf(false) }
-    var locationReady by remember { mutableStateOf(false) }
-    val openDeliveryStatuses = remember { setOf("novo", "aguardando_aceite", "aceita", "a_caminho", "chegada_local", "em_andamento") }
-    val openDeliveries = orders.count { it.status in openDeliveryStatuses }
-    val completedDeliveries = orders.count { it.status == "concluida" }
-
-    fun deviceLocationEnabled(): Boolean {
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-        return try {
-            manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ||
-                manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
-        } catch (_: Exception) { false }
-    }
-
-    fun startGps() {
-        val intent = Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_START)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
-        gpsActive = true
-        locationReady = deviceLocationEnabled()
-        message = "GPS do turno ativado. Sua localização será compartilhada com o administrador."
-    }
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted && deviceLocationEnabled()) {
-            locationReady = true
-            message = "Localização liberada. Toque em FICAR ONLINE quando estiver pronto."
-        } else if (granted) {
-            locationReady = false
-            message = "Ative a localização do celular para continuar."
-        } else {
-            locationReady = false
-            message = "A permissão de localização é obrigatória para usar o aplicativo como entregador."
-        }
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
-    fun refresh() {
-        message = "Atualizando suas entregas..."
-        repository.loadAssignedOrders { result ->
-            result.onSuccess {
-                orders = it
-                message = "${it.size} entrega(s) atribuída(s)."
-            }.onFailure {
-                message = it.localizedMessage ?: "Não foi possível carregar suas entregas."
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) {
-            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        } else if (deviceLocationEnabled()) {
-            locationReady = true
-            gpsActive = false
-        } else {
-            locationReady = false
-            message = "Ative a localização do celular para continuar."
-        }
-        refresh()
-    }
-
-    DisposableEffect(repository) {
-        var firstSnapshot = true
-        val seenOrderIds = mutableSetOf<String>()
-        val registration = repository.listenAssignedOrders { result ->
-            result.onSuccess { assigned ->
-                orders = assigned
-                message = "${assigned.size} entrega(s) atribuída(s)."
-                if (firstSnapshot) {
-                    seenOrderIds.addAll(assigned.map { it.id })
-                    firstSnapshot = false
-                } else {
-                    assigned.filter { it.status == "aguardando_aceite" && seenOrderIds.add(it.id) }.forEach { order ->
-                        DeliveryNotifications.show(context, order.id, order.customerName, order.address)
-                        incomingDelivery = order
-                    }
-                }
-            }.onFailure { error ->
-                message = error.localizedMessage ?: "Não foi possível acompanhar novas entregas."
-            }
-        }
-        onDispose { registration?.remove() }
-    }
-
-    // Conta um dia somente quando o entregador abre o app com entrega em andamento.
-    val usageTracker = remember { DeliveryUsageTracker(context) }
-    LaunchedEffect(openDeliveries) {
-        if (openDeliveries > 0) usageTracker.markActiveDeliveryDay()
-    }
-
-    incomingDelivery?.let { order ->
-        AlertDialog(
-            onDismissRequest = { incomingDelivery = null },
-            title = { Text("NOVA ENTREGA!", color = Orange, fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column {
-                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(order.address + if (order.neighborhood.isNotBlank()) " · " + order.neighborhood else "", color = Muted)
-                    Spacer(Modifier.height(6.dp))
-                    Text(order.products, color = Navy)
-                    Text("Total: R$ " + "%.2f".format(order.total), color = Blue, fontWeight = FontWeight.Bold)
-                    Text("Abra Minhas entregas para aceitar ou recusar.", color = Muted, fontSize = 12.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { incomingDelivery = null }) { Text("Ver entrega") } },
-            dismissButton = { TextButton(onClick = { incomingDelivery = null }) { Text("Depois") } }
-        )
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2500)
-            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if ((!fine && !coarse) || !deviceLocationEnabled()) {
-                if (locationReady) {
-                    locationReady = false
-                    if (gpsActive) {
-                        gpsActive = false
-                        context.stopService(Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_STOP))
-                        message = "Você ficou offline porque a localização foi desligada." 
-                    }
-                }
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Olá, $userName", color = Navy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Área do entregador", color = Muted, fontSize = 12.sp)
-            }
-            TextButton(onClick = onToggleDarkMode) { Text(if (darkMode) "☀️" else "🌙") }
-            Button(onClick = onBack) { Text("Sair") }
-        }
-        Spacer(Modifier.height(16.dp))
-        BackgroundPermissionBanner()
-        Spacer(Modifier.height(10.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = if (gpsActive) Color(0xFF123C2C) else Color(0xFF10284F))
-        ) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("STATUS DO ENTREGADOR", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(9.dp))
+                    Column(Modifier.fillMaxWidth().background(Color(0xFFFFF2E8), RoundedCornerShape(14.dp)).padding(13.dp)) {
+                        Text("PEDIDO DO CLIENTE", color = Color(0xFFB65312), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                         Spacer(Modifier.height(5.dp))
-                        Text(if (gpsActive) "Você está ONLINE" else "Você está OFFLINE", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(if (gpsActive) "Sua localização está sendo compartilhada" else "Fique online para receber novas entregas", color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp)
+                        Text(order.products, color = Color(0xFF71330C), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
-                    Box(Modifier.size(48.dp).background(if (gpsActive) Color(0xFF27AE70) else Color(0xFF53647D), CircleShape), contentAlignment = Alignment.Center) {
-                        Text(if (gpsActive) "ON" else "OFF", color = Color.White, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f).background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)).padding(11.dp)) {
-                        Text(openDeliveries.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("Em aberto", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                    }
-                    Column(Modifier.weight(1f).background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)).padding(11.dp)) {
-                        Text(completedDeliveries.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("Concluídas", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = {
-                        if (gpsActive) {
-                            if (openDeliveries > 0) {
-                                message = "Você não pode ficar offline: ainda tem $openDeliveries entrega(s) em aberto."
-                            } else {
-                                context.stopService(Intent(context, DriverLocationService::class.java).setAction(DriverLocationService.ACTION_STOP))
-                                gpsActive = false
-                                message = "Turno encerrado. Você está offline."
-                            }
-                        } else {
-                            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                            if (!fine && !coarse) {
-                                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                            } else if (!deviceLocationEnabled()) {
-                                context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                                message = "Ative a localização do celular para ficar online."
-                            } else {
-                                locationReady = true
-                                startGps()
-                            }
+                    Spacer(Modifier.height(9.dp))
+                    Row(Modifier.fillMaxWidth().background(Color(0xFFE8F5EE), RoundedCornerShape(14.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("VALOR A COBRAR", color = Color(0xFF26734D), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("R$ ${"%.2f".format(order.total)}", color = Color(0xFF14633D), fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
                         }
-                    },
-                    enabled = !gpsActive || openDeliveries == 0,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = if (gpsActive) Color(0xFF53647D) else Orange,
-                        contentColor = Color.White,
-                        disabledContainerColor = Color(0xFF53647D),
-                        disabledContentColor = Color.White.copy(alpha = 0.65f)
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(if (gpsActive) {
-                        if (openDeliveries > 0) "OFFLINE BLOQUEADO • $openDeliveries EM ABERTO" else "FICAR OFFLINE"
-                    } else "FICAR ONLINE", fontWeight = FontWeight.ExtraBold)
-                }
-                if (gpsActive && openDeliveries > 0) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Pagamento", color = Muted, fontSize = 11.sp)
+                            Text(order.paymentMethod, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
-                    Text("Conclua todas as entregas antes de encerrar o turno.", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
-                }
-                if (!locationReady && !gpsActive) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Para ficar online, permita a localização e mantenha o GPS do celular ativado.", color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp)
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("Comunicação", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        DriverMessagesSection()
-        Spacer(Modifier.height(10.dp))
-        DriverSupportChatSection(userName)
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Minhas entregas", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { refresh() }) { Text("Atualizar") }
-        }
-        Text(message, color = Muted, fontSize = 12.sp)
-        orders.forEach { order ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text(order.address + if (order.neighborhood.isNotBlank()) " · ${order.neighborhood}" else "", color = Muted, fontSize = 12.sp)
-                    Text(order.products, color = Navy, fontSize = 13.sp)
-                    Text("Total: R$ ${"%.2f".format(order.total)} · ${order.paymentMethod}", color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Status: ${order.status.replace('_', ' ')}", color = Muted, fontSize = 12.sp)
+                    Text("STATUS: ${order.status.replace("_", " ").uppercase()}", color = Blue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     if (order.status == "aguardando_aceite") {
                         Spacer(Modifier.height(8.dp))
                         Button(
@@ -1442,15 +1127,29 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                                 loading = true
                                 repository.updateDeliveryProgress(order.id, "a_caminho") { result ->
                                     loading = false
-                                    result.onSuccess { message = "Rota iniciada."; refresh() }
-                                        .onFailure { message = it.localizedMessage ?: "Não foi possível iniciar a rota." }
+                                    result.onSuccess {
+                                        message = "Entrega iniciada. Abrindo navegação; sua localização continua sendo compartilhada com o administrador."
+                                        refresh()
+                                        try {
+                                            val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(order.address + " " + order.neighborhood)))
+                                            nav.setPackage("com.google.android.apps.maps")
+                                            context.startActivity(nav)
+                                        } catch (_: Exception) {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(order.address + " " + order.neighborhood))))
+                                            } catch (_: Exception) {
+                                                message = "Entrega iniciada. Não foi possível abrir o mapa neste aparelho."
+                                            }
+                                        }
+                                    }.onFailure { message = it.localizedMessage ?: "Não foi possível iniciar a rota." }
                                 }
                             },
                             enabled = !loading,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Iniciar rota") }
+                        ) { Text("INICIAR ENTREGA E ABRIR ROTA", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp) }
                     }
                     if (order.status == "a_caminho") {
+                        Text("GPS ativo: o Nilson Entrega continua compartilhando sua localização durante o trajeto.", color = Color(0xFF16864A), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Button(
                             onClick = {
                                 try {
@@ -1463,7 +1162,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Abrir rota no Google Maps") }
+                        ) { Text("ABRIR NAVEGAÇÃO", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
                         Button(
                             onClick = {
                                 loading = true
@@ -1475,7 +1174,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                             },
                             enabled = !loading,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("CHEGUEI AO LOCAL") }
+                        ) { Text("DAR CHEGADA", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
                     }
                     if (order.status == "chegada_local") {
                         Text("Chegada registrada no cliente", color = Color(0xFF16864A), fontWeight = FontWeight.Bold)
@@ -1516,7 +1215,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                             },
                             enabled = !loading,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Confirmar conclusão") }
+                        ) { Text("FINALIZAR ENTREGA", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
                     }
                     if (order.status == "concluida") {
                         Text("Concluída · ${order.paymentMethodFinal} · recebido R$ ${"%.2f".format(order.amountReceived)}", color = Color(0xFF188653), fontSize = 12.sp)
