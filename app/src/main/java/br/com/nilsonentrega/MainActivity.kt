@@ -34,6 +34,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.IconFactory
+import com.google.firebase.auth.FirebaseAuth
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -1539,6 +1540,9 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
     var incomingDelivery by remember { mutableStateOf<DeliveryOrder?>(null) }
     var gpsActive by remember { mutableStateOf(false) }
     var locationReady by remember { mutableStateOf(false) }
+    var driverLiveLocation by remember { mutableStateOf<LiveDriverLocation?>(null) }
+    val liveLocationRepository = remember { LiveLocationRepository(context) }
+    val currentDriverUid = FirebaseAuth.getInstance().currentUser?.uid
     val openDeliveryStatuses = remember { setOf("novo", "aguardando_aceite", "aceita", "a_caminho", "chegada_local", "em_andamento") }
     val openDeliveries = orders.count { it.status in openDeliveryStatuses }
     val completedDeliveries = orders.count { it.status == "concluida" }
@@ -1633,6 +1637,20 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             }
         }
         onDispose { registration?.remove() }
+    }
+
+    DisposableEffect(liveLocationRepository, currentDriverUid) {
+        if (currentDriverUid == null) {
+            driverLiveLocation = null
+            onDispose { }
+        } else {
+            val registration = liveLocationRepository.listen { result ->
+                result.onSuccess { locations ->
+                    driverLiveLocation = locations.firstOrNull { it.uid == currentDriverUid }
+                }
+            }
+            onDispose { registration?.remove() }
+        }
     }
 
     // Conta um dia somente quando o entregador abre o app com entrega em andamento.
@@ -1766,6 +1784,40 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                 if (!locationReady && !gpsActive) {
                     Spacer(Modifier.height(8.dp))
                     Text("Para ficar online, permita a localização e mantenha o GPS do celular ativado.", color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Sua localização no mapa", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (gpsActive && driverLiveLocation?.latitude != null) "Sua posição está sendo atualizada e compartilhada com o administrador."
+            else if (gpsActive) "GPS ligado. Aguardando a primeira posição do aparelho..."
+            else "Fique online para mostrar sua posição no mapa.",
+            color = Muted,
+            fontSize = 12.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        if (driverLiveLocation != null && driverLiveLocation?.latitude != null && driverLiveLocation?.longitude != null) {
+            DriversLiveMap(
+                drivers = listOf(driverLiveLocation!!),
+                selectedDriverUid = currentDriverUid,
+                modifier = Modifier.fillMaxWidth()
+            )
+            driverLiveLocation?.accuracy?.let { accuracy ->
+                Text("Precisão informada pelo aparelho: aproximadamente ±${accuracy.toInt()} m", color = Muted, fontSize = 11.sp)
+            }
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth().height(170.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EEF2)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (gpsActive) "Aguardando sinal de localização..." else "Ative o botão FICAR ONLINE para carregar o mapa.",
+                        color = Muted,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
@@ -1962,7 +2014,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("O GPS funciona enquanto o turno estiver ativo. Encerre o compartilhamento ao terminar o expediente. O mapa administrativo será conectado na próxima etapa.", color = Muted, fontSize = 11.sp)
+        Text("O GPS e o mapa acompanham sua posição enquanto o turno estiver ativo. Encerre o compartilhamento ao terminar o expediente.", color = Muted, fontSize = 11.sp)
     }
 }
 
