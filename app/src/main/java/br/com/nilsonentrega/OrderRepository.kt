@@ -198,6 +198,20 @@ class OrderRepository(context: Context) {
             .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
+    fun deleteOrder(orderId: String, onResult: (Result<Unit>) -> Unit) {
+        val database = db
+        val user = FirebaseAuth.getInstance(app ?: return onResult(Result.failure(
+            IllegalStateException("Firebase não está configurado.")
+        ))).currentUser
+        if (database == null || user == null) {
+            onResult(Result.failure(IllegalStateException("Faça login novamente.")))
+            return
+        }
+        database.collection("orders").document(orderId).delete()
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun createOrder(
         customerName: String,
         phone: String,
