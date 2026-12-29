@@ -1135,6 +1135,18 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
         onDispose { registration?.remove() }
     }
 
+    // Conta um dia somente quando o entregador abre o app com entrega em andamento.
+    val usageTracker = remember { DeliveryUsageTracker(context) }
+    LaunchedEffect(openDeliveries) {
+        if (openDeliveries > 0) {
+            usageTracker.markActiveDeliveryDay()
+            while (true) {
+                delay(15 * 60 * 1000L)
+                usageTracker.markActiveDeliveryDay()
+            }
+        }
+    }
+
     incomingDelivery?.let { order ->
         AlertDialog(
             onDismissRequest = { incomingDelivery = null },
