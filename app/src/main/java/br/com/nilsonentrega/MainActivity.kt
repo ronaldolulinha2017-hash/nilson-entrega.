@@ -1011,6 +1011,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
     var refusalReasons by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var receivedAmounts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var finalPaymentMethods by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var incomingDelivery by remember { mutableStateOf<DeliveryOrder?>(null) }
     var gpsActive by remember { mutableStateOf(false) }
     var locationReady by remember { mutableStateOf(false) }
 
@@ -1096,6 +1097,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                 } else {
                     assigned.filter { it.status == "aguardando_aceite" && seenOrderIds.add(it.id) }.forEach { order ->
                         DeliveryNotifications.show(context, order.id, order.customerName, order.address)
+                        incomingDelivery = order
                     }
                 }
             }.onFailure { error ->
@@ -1103,6 +1105,26 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             }
         }
         onDispose { registration?.remove() }
+    }
+
+    incomingDelivery?.let { order ->
+        AlertDialog(
+            onDismissRequest = { incomingDelivery = null },
+            title = { Text("NOVA ENTREGA!", color = Orange, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column {
+                    Text(order.customerName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(order.address + if (order.neighborhood.isNotBlank()) " · " + order.neighborhood else "", color = Muted)
+                    Spacer(Modifier.height(6.dp))
+                    Text(order.products, color = Navy)
+                    Text("Total: R$ " + "%.2f".format(order.total), color = Blue, fontWeight = FontWeight.Bold)
+                    Text("Abra Minhas entregas para aceitar ou recusar.", color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { incomingDelivery = null }) { Text("Ver entrega") } },
+            dismissButton = { TextButton(onClick = { incomingDelivery = null }) { Text("Depois") } }
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -1253,6 +1275,35 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
                         ) { Text("Iniciar rota") }
                     }
                     if (order.status == "a_caminho") {
+                        Button(
+                            onClick = {
+                                try {
+                                    val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(order.address + " " + order.neighborhood)))
+                                    nav.setPackage("com.google.android.apps.maps")
+                                    context.startActivity(nav)
+                                } catch (_: Exception) {
+                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(order.address + " " + order.neighborhood)))) }
+                                    catch (_: Exception) { message = "Não foi possível abrir o mapa neste aparelho." }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Abrir rota no Google Maps") }
+                        Button(
+                            onClick = {
+                                loading = true
+                                repository.updateDeliveryProgress(order.id, "chegada_local") { result ->
+                                    loading = false
+                                    result.onSuccess { message = "Chegada ao endereço registrada."; refresh() }
+                                        .onFailure { message = it.localizedMessage ?: "Não foi possível registrar a chegada." }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("CHEGUEI AO LOCAL") }
+                    }
+                    if (order.status == "chegada_local") {
+                        Text("Chegada registrada no cliente", color = Color(0xFF16864A), fontWeight = FontWeight.Bold)
+                        Text("Confirme o pagamento para finalizar esta entrega.", color = Muted, fontSize = 12.sp)
                         Text("Finalizar entrega", color = Navy, fontWeight = FontWeight.Bold)
                         OutlinedTextField(
                             value = finalPaymentMethods[order.id] ?: order.paymentMethod,
