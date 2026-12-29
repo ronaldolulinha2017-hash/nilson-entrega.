@@ -94,9 +94,10 @@ class OrderRepository(context: Context) {
                         amountReceived = doc.getDouble("amountReceived") ?: 0.0,
                         changeDue = doc.getDouble("changeDue") ?: 0.0,
                         addressLatitude = doc.getDouble("addressLatitude"),
-                        addressLongitude = doc.getDouble("addressLongitude")
+                        addressLongitude = doc.getDouble("addressLongitude"),
+                        driverHidden = doc.getBoolean("driverHidden") == true
                     )
-                }.sortedBy { it.status }
+                }.filterNot { it.driverHidden }.sortedBy { it.status }
                 onResult(Result.success(orders))
             }.addOnFailureListener { onResult(Result.failure(it)) }
     }
