@@ -83,14 +83,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val LocalDarkMode = androidx.compose.runtime.compositionLocalOf { false }
-private val Navy: Color @Composable get() = if (LocalDarkMode.current) Color(0xFFE8EEF9) else Color(0xFF09265F)
-private val Orange: Color @Composable get() = Color(0xFFFF7A1A)
-private val Blue: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF8DBBFF) else Color(0xFF1457A6)
-private val LightBlue: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF24354D) else Color(0xFFEAF2FC)
-private val Background: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF101722) else Color(0xFFF4F7FC)
-private val Muted: Color @Composable get() = if (LocalDarkMode.current) Color(0xFFABB8CA) else Color(0xFF63718A)
-private val CardSurface: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF1B2736) else Color.White
+val LocalDarkMode = androidx.compose.runtime.compositionLocalOf { false }
+val Navy: Color @Composable get() = if (LocalDarkMode.current) Color(0xFFE8EEF9) else Color(0xFF09265F)
+val Orange: Color @Composable get() = Color(0xFFFF7A1A)
+val Blue: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF8DBBFF) else Color(0xFF1457A6)
+val LightBlue: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF24354D) else Color(0xFFEAF2FC)
+val Background: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF101722) else Color(0xFFF4F7FC)
+val Muted: Color @Composable get() = if (LocalDarkMode.current) Color(0xFFABB8CA) else Color(0xFF63718A)
+val CardSurface: Color @Composable get() = if (LocalDarkMode.current) Color(0xFF1B2736) else Color.White
 
 class MainActivity : ComponentActivity() {
     private fun enableImmersiveMode() {
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS }
+private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM, ORDERS, INVENTORY, FINANCE, MESSAGES }
 
 @Composable
 fun NilsonEntregaApp() {
@@ -152,7 +152,7 @@ fun NilsonEntregaApp() {
     BackHandler {
         if (showExitDialog) {
             showExitDialog = false
-        } else if (role == AppRole.TEAM || role == AppRole.ORDERS) {
+        } else if (role == AppRole.TEAM || role == AppRole.ORDERS || role == AppRole.INVENTORY || role == AppRole.FINANCE || role == AppRole.MESSAGES) {
             role = AppRole.ADMIN
         } else {
             val now = System.currentTimeMillis()
@@ -213,12 +213,15 @@ fun NilsonEntregaApp() {
                     }
                 }
             )
-            AppRole.ADMIN -> AdminHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }) {
+            AppRole.ADMIN -> AdminHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }, onOpenTeam = { role = AppRole.TEAM }, onOpenOrders = { role = AppRole.ORDERS }, onOpenInventory = { role = AppRole.INVENTORY }, onOpenFinance = { role = AppRole.FINANCE }, onOpenMessages = { role = AppRole.MESSAGES }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
             }
             AppRole.TEAM -> TeamScreen(onBack = { role = AppRole.ADMIN })
             AppRole.ORDERS -> OrdersScreen(onBack = { role = AppRole.ADMIN })
+            AppRole.INVENTORY -> InventoryScreen(onBack = { role = AppRole.ADMIN })
+            AppRole.FINANCE -> FinanceScreen(onBack = { role = AppRole.ADMIN })
+            AppRole.MESSAGES -> MessagesScreen(userName, onBack = { role = AppRole.ADMIN })
             AppRole.DRIVER -> DriverHome(userName, darkMode, { darkMode = !darkMode; preferences.edit().putBoolean("dark_mode", !darkMode).apply() }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
@@ -287,7 +290,7 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onBack: () -> Unit) {
+private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () -> Unit, onOpenTeam: () -> Unit, onOpenOrders: () -> Unit, onOpenInventory: () -> Unit, onOpenFinance: () -> Unit, onOpenMessages: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val locationRepository = remember { LiveLocationRepository(context) }
     var liveDrivers by remember { mutableStateOf<List<LiveDriverLocation>>(emptyList()) }
@@ -475,10 +478,11 @@ private fun AdminHome(userName: String, darkMode: Boolean, onToggleDarkMode: () 
         Spacer(Modifier.height(8.dp))
         Button(onClick = onOpenOrders, modifier = Modifier.fillMaxWidth()) { Text("Abrir módulo de entregas") }
         Spacer(Modifier.height(8.dp))
-        ModuleRow("Entregas", "Pedidos, atribuição e acompanhamento")
-        ModuleRow("Estoque", "Depósito, veículos e vasilhames")
-        ModuleRow("Financeiro", "Recebimentos e fechamento de caixa")
-        ModuleRow("Mensagens", "Conversa com os entregadores")
+        Button(onClick = onOpenInventory, modifier = Modifier.fillMaxWidth()) { Text("Estoque · Produtos e quantidades") }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenFinance, modifier = Modifier.fillMaxWidth()) { Text("Financeiro · Caixa e despesas") }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenMessages, modifier = Modifier.fillMaxWidth()) { Text("Mensagens · Comunicar entregadores") }
         Spacer(Modifier.height(12.dp))
         Button(onClick = onOpenTeam, modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Text("Abrir equipe e consultar cadastros")
@@ -644,7 +648,7 @@ private fun createCourierMarkerBitmap(): Bitmap {
 }
 
 @Composable
-private fun SummaryCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+fun SummaryCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -1067,6 +1071,8 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             Button(onClick = onBack) { Text("Sair") }
         }
         Spacer(Modifier.height(16.dp))
+        DriverMessagesSection()
+        Spacer(Modifier.height(12.dp))
         Text("GPS do turno", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(if (gpsActive) "Localização compartilhada com o administrador." else "Ative o GPS ao começar o turno. O serviço permanece ativo com uma notificação.", color = Muted, fontSize = 12.sp)
         Button(onClick = {
