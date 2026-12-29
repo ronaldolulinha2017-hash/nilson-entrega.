@@ -916,20 +916,20 @@ private fun OrdersScreen(onBack: () -> Unit) {
     var products by remember { mutableStateOf("") }
     val catalogItems = remember {
         listOf(
-            Triple("💧", "Galão de água 20 litros", "Água sem gás · tampa azul"),
-            Triple("🧴", "Água 1,5 litro com gás", "Garrafa sem marca · tampa vermelha"),
-            Triple("🧴", "Água 1,5 litro sem gás", "Garrafa sem marca · tampa azul"),
-            Triple("🧃", "Fardo de água 500 ml com gás", "12 unidades · tampa vermelha"),
-            Triple("🧃", "Fardo de água 500 ml sem gás", "12 unidades · tampa azul"),
-            Triple("🔌", "Bombinha elétrica para galão", "Compatível com galões de 10 e 20 litros"),
-            Triple("🚰", "Bombinha manual para galão", "Compatível com galões de 10 e 20 litros"),
-            Triple("🔥", "Gás com troca", "Botijão com devolução do vazio"),
-            Triple("🔥", "Gás sem troca", "Botijão sem devolução do vazio"),
-            Triple("🪵", "Carvão", "Saco de carvão"),
-            Triple("🧊", "Gelo", "Saco de gelo"),
-            Triple("⚙️", "Registro de gás", "Acessório para botijão"),
-            Triple("〰️", "Mangueira de gás", "Mangueira para gás"),
-            Triple("🔩", "Abraçadeiras", "Acessório para mangueira")
+            Triple("20L", "Galão de água 20 litros", "Água sem gás · tampa azul"),
+            Triple("1,5L +", "Água 1,5 litro com gás", "Garrafa sem marca · tampa vermelha"),
+            Triple("1,5L", "Água 1,5 litro sem gás", "Garrafa sem marca · tampa azul"),
+            Triple("500 +", "Fardo de água 500 ml com gás", "12 unidades · tampa vermelha"),
+            Triple("500", "Fardo de água 500 ml sem gás", "12 unidades · tampa azul"),
+            Triple("ELÉT.", "Bombinha elétrica para galão", "Compatível com galões de 10 e 20 litros"),
+            Triple("MAN.", "Bombinha manual para galão", "Compatível com galões de 10 e 20 litros"),
+            Triple("GÁS", "Gás com troca", "Botijão com devolução do vazio"),
+            Triple("GÁS", "Gás sem troca", "Botijão sem devolução do vazio"),
+            Triple("CARV.", "Carvão", "Saco de carvão"),
+            Triple("GELO", "Gelo", "Saco de gelo"),
+            Triple("REG.", "Registro de gás", "Acessório para botijão"),
+            Triple("MANG.", "Mangueira de gás", "Mangueira para gás"),
+            Triple("ABR.", "Abraçadeiras", "Acessório para mangueira")
         )
     }
     val catalogQuantities = remember { mutableStateMapOf<String, Int>() }
@@ -1043,7 +1043,23 @@ private fun OrdersScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(item.first, fontSize = 29.sp, modifier = Modifier.padding(end = 10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .background(Blue, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            item.first,
+                            color = Color.White,
+                            fontSize = if (item.first.length > 4) 10.sp else 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.second, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(item.third, color = Muted, fontSize = 10.sp)
