@@ -230,7 +230,6 @@ class OrderRepository(context: Context) {
             mapOf(
                 "status" to "cancelada",
                 "assignedDriverId" to "",
-                "assignedDriverName" to "",
                 "driverHidden" to false,
                 "cancelledAt" to FieldValue.serverTimestamp(),
                 "cancelledBy" to user.uid
