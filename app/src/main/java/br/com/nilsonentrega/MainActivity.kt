@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppRole { LOGIN, ADMIN, DRIVER }
+private enum class AppRole { LOGIN, ADMIN, DRIVER, TEAM }
 
 @Composable
 fun NilsonEntregaApp() {
@@ -83,10 +83,11 @@ fun NilsonEntregaApp() {
                     }
                 }
             )
-            AppRole.ADMIN -> AdminHome(userName) {
+            AppRole.ADMIN -> AdminHome(userName, onOpenTeam = { role = AppRole.TEAM }) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
             }
+            AppRole.TEAM -> TeamScreen(onBack = { role = AppRole.ADMIN })
             AppRole.DRIVER -> DriverHome(userName) {
                 authRepository.signOut()
                 role = AppRole.LOGIN
@@ -152,7 +153,7 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(userName: String, onBack: () -> Unit) {
+private fun AdminHome(userName: String, onOpenTeam: () -> Unit, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
@@ -221,6 +222,10 @@ private fun AdminHome(userName: String, onBack: () -> Unit) {
         ModuleRow("Estoque", "Depósito, veículos e vasilhames")
         ModuleRow("Financeiro", "Recebimentos e fechamento de caixa")
         ModuleRow("Mensagens", "Conversa com os entregadores")
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onOpenTeam, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text("Abrir equipe e consultar cadastros")
+        }
         Spacer(Modifier.height(18.dp))
     }
 }
