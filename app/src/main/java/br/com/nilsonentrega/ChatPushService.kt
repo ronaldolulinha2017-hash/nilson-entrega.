@@ -6,10 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.media.AudioManager
-import android.media.ToneGenerator
+import android.media.RingtoneManager
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -21,47 +18,35 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
 object ChatNotificationHelper {
-    const val CHANNEL_ID = "urgent_alerts_v2"
+    // ID novo para que Android atualize o canal com som mesmo em aparelhos
+    // que já tinham criado a versão anterior silenciosa.
+    const val CHANNEL_ID = "chat_messages_v3"
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java)
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttributes = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Alertas de entregas e mensagens",
+                "Novas mensagens do chat",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alertas de novas mensagens do chat de suporte"
+                description = "Som e vibração ao receber mensagens do administrador ou entregador"
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0, 350, 180, 350, 180, 600)
+                vibrationPattern = longArrayOf(0, 350, 180, 350, 180, 500)
                 setShowBadge(true)
-                setSound(null, null)
+                setSound(soundUri, audioAttributes)
             }
             manager.createNotificationChannel(channel)
         }
     }
 
-    private fun playTripleHorn(context: Context) {
-        try {
-            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
-            val handler = Handler(Looper.getMainLooper())
-            val pattern = ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD
-            tone.startTone(pattern, 420)
-            handler.postDelayed({ tone.startTone(pattern, 420) }, 700L)
-            handler.postDelayed({ tone.startTone(pattern, 420) }, 1400L)
-            handler.postDelayed({ tone.release() }, 2100L)
-        } catch (_: Exception) { }
-        try {
-            val vibrator = context.getSystemService(Vibrator::class.java)
-            if (vibrator != null && vibrator.hasVibrator()) {
-                vibrator.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 450, 180, 450, 180, 450), -1))
-            }
-        } catch (_: Exception) { }
-    }
-
     fun show(context: Context, title: String, body: String) {
         createChannel(context)
-        playTripleHorn(context)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -78,7 +63,7 @@ object ChatNotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setVibrate(longArrayOf(0, 450, 180, 450, 180, 450))
-            .setSound(null)
+            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
             .setContentIntent(pendingIntent)
             .build()
         try {
