@@ -185,7 +185,7 @@ fun NilsonEntregaApp() {
         authRepository.restoreSession { result ->
             result?.onSuccess { profile ->
                 userName = profile.name
-                ChatPushService.registerCurrentDevice(context)
+                registerChatDeviceToken(context)
                 role = if (profile.role == "admin") AppRole.ADMIN else AppRole.DRIVER
             }
         }
@@ -275,7 +275,7 @@ fun NilsonEntregaApp() {
                 onLogin = { email, password, onResult ->
                     authRepository.signIn(email, password) { result ->
                         result.onSuccess { profile ->
-                            ChatPushService.registerCurrentDevice(context)
+                            registerChatDeviceToken(context)
                             savedEmail = email.trim()
                             preferences.edit().putString("saved_email", savedEmail).apply()
                             userName = profile.name
