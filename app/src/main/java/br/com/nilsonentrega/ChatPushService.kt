@@ -77,7 +77,7 @@ object ChatNotificationHelper {
 fun registerChatDeviceToken(context: Context) {
     val app = FirebaseApp.getApps(context.applicationContext).firstOrNull() ?: return
     val user = FirebaseAuth.getInstance(app).currentUser ?: return
-    FirebaseMessaging.getInstance(app).token
+    FirebaseMessaging.getInstance().token
         .addOnSuccessListener { token ->
             FirebaseFirestore.getInstance(app).collection("device_tokens").document(user.uid).set(
                 mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
