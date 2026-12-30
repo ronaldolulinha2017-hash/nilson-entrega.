@@ -15,6 +15,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.RemoteMessage
 
 object ChatNotificationHelper {
@@ -73,6 +74,22 @@ object ChatNotificationHelper {
 }
 
 class ChatPushService : FirebaseMessagingService() {
+    companion object {
+        // O token pode ser gerado antes do login. Registra novamente assim que
+        // o usuário autentica para garantir que o destinatário receba o push.
+        fun registerCurrentDevice(context: Context) {
+            val app = FirebaseApp.getApps(context.applicationContext).firstOrNull() ?: return
+            val user = FirebaseAuth.getInstance(app).currentUser ?: return
+            FirebaseMessaging.getInstance(app).token
+                .addOnSuccessListener { token ->
+                    FirebaseFirestore.getInstance(app).collection("device_tokens").document(user.uid).set(
+                        mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
+                        com.google.firebase.firestore.SetOptions.merge()
+                    )
+                }
+        }
+    }
+
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         saveToken(token)
