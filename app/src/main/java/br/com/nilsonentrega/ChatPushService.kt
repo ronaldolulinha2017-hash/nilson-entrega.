@@ -73,23 +73,20 @@ object ChatNotificationHelper {
     }
 }
 
-class ChatPushService : FirebaseMessagingService() {
-    companion object {
-        // O token pode ser gerado antes do login. Registra novamente assim que
-        // o usuário autentica para garantir que o destinatário receba o push.
-        fun registerCurrentDevice(context: Context) {
-            val app = FirebaseApp.getApps(context.applicationContext).firstOrNull() ?: return
-            val user = FirebaseAuth.getInstance(app).currentUser ?: return
-            FirebaseMessaging.getInstance(app).token
-                .addOnSuccessListener { token ->
-                    FirebaseFirestore.getInstance(app).collection("device_tokens").document(user.uid).set(
-                        mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
-                        com.google.firebase.firestore.SetOptions.merge()
-                    )
-                }
+// Registra o token FCM após o login, mesmo quando o token foi criado antes da autenticação.
+fun registerChatDeviceToken(context: Context) {
+    val app = FirebaseApp.getApps(context.applicationContext).firstOrNull() ?: return
+    val user = FirebaseAuth.getInstance(app).currentUser ?: return
+    FirebaseMessaging.getInstance(app).token
+        .addOnSuccessListener { token ->
+            FirebaseFirestore.getInstance(app).collection("device_tokens").document(user.uid).set(
+                mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()),
+                com.google.firebase.firestore.SetOptions.merge()
+            )
         }
-    }
+}
 
+class ChatPushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         saveToken(token)
