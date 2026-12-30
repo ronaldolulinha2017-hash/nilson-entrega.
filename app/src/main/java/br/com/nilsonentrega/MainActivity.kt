@@ -1843,29 +1843,20 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             fontSize = 12.sp
         )
         Spacer(Modifier.height(8.dp))
-        if (driverLiveLocation != null && driverLiveLocation?.latitude != null && driverLiveLocation?.longitude != null) {
-            DriversLiveMap(
-                drivers = listOf(driverLiveLocation!!),
-                selectedDriverUid = currentDriverUid,
-                modifier = Modifier.fillMaxWidth()
-            )
-            driverLiveLocation?.accuracy?.let { accuracy ->
-                Text("Precisão informada pelo aparelho: aproximadamente ±${accuracy.toInt()} m", color = Muted, fontSize = 11.sp)
-            }
-        } else {
-            Card(
-                modifier = Modifier.fillMaxWidth().height(170.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EEF2)),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (gpsActive) "Aguardando sinal de localização..." else "Ative o botão FICAR ONLINE para carregar o mapa.",
-                        color = Muted,
-                        fontSize = 13.sp
-                    )
+        // O mapa deve aparecer mesmo antes da primeira leitura do GPS.
+        // Antes, a tela mostrava apenas um cartão vazio e só criava o mapa
+        // depois que a localização chegava, dando a impressão de mapa quebrado.
+        DriversLiveMap(
+            drivers = listOfNotNull(
+                driverLiveLocation?.takeIf {
+                    it.latitude != null && it.longitude != null
                 }
-            }
+            ),
+            selectedDriverUid = currentDriverUid,
+            modifier = Modifier.fillMaxWidth()
+        )
+        driverLiveLocation?.accuracy?.let { accuracy ->
+            Text("Precisão informada pelo aparelho: aproximadamente ±${accuracy.toInt()} m", color = Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(14.dp))
         Text("Comunicação", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
