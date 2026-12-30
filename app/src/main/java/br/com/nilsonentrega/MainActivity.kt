@@ -911,9 +911,34 @@ private fun currentAddressSearchLocation(context: Context): Location? {
 private suspend fun searchPhotonAddresses(context: Context, query: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
     val cleanedQuery = query.trim()
     if (cleanedQuery.length < 3) return@withContext emptyList()
-    val searchLocation = currentAddressSearchLocation(context)
 
-    fun valid(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+    // Região atendida: Nova Odessa, Sumaré e Americana (SP).
+    // O retângulo cobre as três cidades e prioriza o centro da região,
+    // sem depender de o GPS do aparelho estar ligado.
+    val regionLat = -22.78
+    val regionLon = -47.30
+    val west = -47.43
+    val north = -22.64
+    val east = -47.15
+    val south = -22.93
+    val allowedCities = setOf("nova odessa", "sumare", "americana")
+
+    fun valid(value: String?): String? =
+        value?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+
+    fun normalized(value: String): String =
+        java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase(Locale.ROOT)
+            .trim()
+
+    fun isInRegion(latitude: Double, longitude: Double): Boolean =
+        latitude in south..north && longitude in west..east
+
+    fun cityIsAllowed(city: String): Boolean =
+        normalized(city).let { normalizedCity ->
+            allowedCities.any { normalizedCity == it || normalizedCity.startsWith("$it ") }
+        }
 
     fun parsePhoton(body: String): List<AddressSuggestion> {
         val features = JSONObject(body).optJSONArray("features") ?: return emptyList()
@@ -925,7 +950,12 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
             if (coordinates.length() < 2) continue
             val longitude = coordinates.optDouble(0, Double.NaN)
             val latitude = coordinates.optDouble(1, Double.NaN)
-            if (!latitude.isFinite() || !longitude.isFinite()) continue
+            if (!latitude.isFinite() || !longitude.isFinite() || !isInRegion(latitude, longitude)) continue
+
+            val city = listOf("city", "town", "village", "municipality")
+                .mapNotNull { valid(properties.optString(it)) }
+                .firstOrNull { cityIsAllowed(it) }
+                ?: continue
 
             val street = valid(properties.optString("street"))
             val name = valid(properties.optString("name"))
@@ -936,15 +966,13 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
             val neighborhood = listOf("district", "locality", "suburb")
                 .mapNotNull { valid(properties.optString(it)) }
                 .distinct().firstOrNull().orEmpty()
-            val city = listOf("city", "county", "state")
-                .mapNotNull { valid(properties.optString(it)) }
-                .distinct()
-            val display = (listOf(main) + listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) + city)
+            val display = (listOf(main) +
+                listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) +
+                listOf(city, "SP"))
                 .distinct().joinToString(" - ")
             if (results.none { it.display.equals(display, ignoreCase = true) }) {
                 results.add(AddressSuggestion(display, neighborhood, latitude, longitude))
             }
-            if (results.size >= 5) break
         }
         return results
     }
@@ -957,6 +985,13 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
             val address = item.optJSONObject("address") ?: continue
             val latitude = item.optString("lat").toDoubleOrNull() ?: continue
             val longitude = item.optString("lon").toDoubleOrNull() ?: continue
+            if (!isInRegion(latitude, longitude)) continue
+
+            val city = listOf("city", "town", "village", "municipality")
+                .mapNotNull { valid(address.optString(it)) }
+                .firstOrNull { cityIsAllowed(it) }
+                ?: continue
+
             val street = valid(address.optString("road"))
                 ?: valid(address.optString("pedestrian"))
                 ?: valid(address.optString("residential"))
@@ -967,14 +1002,13 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
             val neighborhood = valid(address.optString("neighbourhood"))
                 ?: valid(address.optString("suburb"))
                 ?: valid(address.optString("city_district")).orEmpty()
-            val city = listOf("city", "town", "village", "municipality", "state")
-                .mapNotNull { valid(address.optString(it)) }.distinct()
-            val display = (listOf(main) + listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) + city)
+            val display = (listOf(main) +
+                listOfNotNull(neighborhood.takeIf { it.isNotBlank() }) +
+                listOf(city, "SP"))
                 .distinct().joinToString(" - ")
             if (results.none { it.display.equals(display, ignoreCase = true) }) {
                 results.add(AddressSuggestion(display, neighborhood, latitude, longitude))
             }
-            if (results.size >= 5) break
         }
         return results
     }
@@ -982,7 +1016,10 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
     var photonConnection: HttpURLConnection? = null
     try {
         val encoded = URLEncoder.encode(cleanedQuery, "UTF-8")
-        val photonUrl = URL("https://photon.komoot.io/api/?q=$encoded&limit=8&lang=pt" + (searchLocation?.let { "&lat=${it.latitude}&lon=${it.longitude}" } ?: ""))
+        val photonUrl = URL(
+            "https://photon.komoot.io/api/?q=$encoded&limit=30&lang=pt" +
+                "&lat=$regionLat&lon=$regionLon&bbox=$west,$south,$east,$north"
+        )
         photonConnection = (photonUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
@@ -993,10 +1030,10 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
         if (photonConnection.responseCode in 200..299) {
             val body = photonConnection.inputStream.bufferedReader().use { it.readText() }
             val photonResults = parsePhoton(body)
-            if (photonResults.isNotEmpty()) return@withContext photonResults
+            if (photonResults.isNotEmpty()) return@withContext photonResults.take(8)
         }
     } catch (_: Exception) {
-        // Se o serviço principal falhar, tenta a fonte alternativa abaixo.
+        // Se o serviço principal falhar, tenta a fonte alternativa.
     } finally {
         photonConnection?.disconnect()
     }
@@ -1004,11 +1041,11 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
     var fallbackConnection: HttpURLConnection? = null
     try {
         val encoded = URLEncoder.encode(cleanedQuery, "UTF-8")
-        val viewBox = searchLocation?.let {
-            val delta = 0.35
-            "&viewbox=${it.longitude - delta},${it.latitude + delta},${it.longitude + delta},${it.latitude - delta}&bounded=0"
-        }.orEmpty()
-        val fallbackUrl = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=br&limit=5&q=$encoded$viewBox")
+        val viewBox = "&viewbox=$west,$north,$east,$south&bounded=1"
+        val fallbackUrl = URL(
+            "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1" +
+                "&countrycodes=br&limit=30&q=$encoded$viewBox"
+        )
         fallbackConnection = (fallbackUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
@@ -1019,7 +1056,7 @@ private suspend fun searchPhotonAddresses(context: Context, query: String): List
         }
         if (fallbackConnection.responseCode !in 200..299) return@withContext emptyList()
         val body = fallbackConnection.inputStream.bufferedReader().use { it.readText() }
-        parseNominatim(body)
+        parseNominatim(body).take(8)
     } catch (_: Exception) {
         emptyList()
     } finally {
