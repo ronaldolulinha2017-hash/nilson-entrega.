@@ -42,16 +42,19 @@ class LiveLocationRepository(context: Context) {
                         val profile = profiles[doc.id]
                         val role = profile?.getString("role").orEmpty()
                         val accountActive = profile?.getBoolean("active") == true
+                        val updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time
+                        val positionFresh = updatedAt != null &&
+                            System.currentTimeMillis() - updatedAt <= 60_000L
                         LiveDriverLocation(
                             uid = doc.id,
                             name = profile?.getString("name") ?: "Entregador",
-                            // A conta desativada no cadastro nunca pode aparecer como GPS ativo,
-                            // mesmo que exista um documento antigo em driver_locations.
-                            active = accountActive && doc.getBoolean("active") == true,
+                            // Status só fica ONLINE se a conta estiver ativa e o aparelho
+                            // tiver enviado posição recente. GPS parado/sem sinal vira inativo.
+                            active = accountActive && doc.getBoolean("active") == true && positionFresh,
                             latitude = doc.getDouble("latitude"),
                             longitude = doc.getDouble("longitude"),
                             accuracy = doc.getDouble("accuracy"),
-                            updatedAtMillis = doc.getTimestamp("updatedAt")?.toDate()?.time
+                            updatedAtMillis = updatedAt
                         ) to role
                     }.filter { it.second == "driver" || it.second == "entregador" }
                         .map { it.first }
@@ -61,4 +64,39 @@ class LiveLocationRepository(context: Context) {
                 .addOnFailureListener { error -> onResult(Result.failure(error)) }
         }
     }
+
+    // O entregador lê somente o próprio documento de localização. Isso respeita
+    // as regras do Firestore (que não permitem listar a coleção users para motoristas).
+    fun listenForDriver(uid: String, onResult: (Result<LiveDriverLocation?>) -> Unit): ListenerRegistration? {
+        if (app == null) {
+            onResult(Result.failure(IllegalStateException("Firebase não está configurado.")))
+            return null
+        }
+        return FirebaseFirestore.getInstance(app)
+            .collection("driver_locations").document(uid)
+            .addSnapshotListener { doc, error ->
+                if (error != null) {
+                    onResult(Result.failure(error))
+                    return@addSnapshotListener
+                }
+                if (doc == null || !doc.exists()) {
+                    onResult(Result.success(null))
+                    return@addSnapshotListener
+                }
+                val updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time
+                val fresh = updatedAt != null && System.currentTimeMillis() - updatedAt <= 60_000L
+                onResult(Result.success(
+                    LiveDriverLocation(
+                        uid = uid,
+                        name = "Minha localização",
+                        active = doc.getBoolean("active") == true && fresh,
+                        latitude = doc.getDouble("latitude"),
+                        longitude = doc.getDouble("longitude"),
+                        accuracy = doc.getDouble("accuracy"),
+                        updatedAtMillis = updatedAt
+                    )
+                ))
+            }
+    }
+
 }
