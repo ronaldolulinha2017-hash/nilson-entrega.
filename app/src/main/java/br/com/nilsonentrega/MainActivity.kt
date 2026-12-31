@@ -832,6 +832,10 @@ private fun TeamScreen(onBack: () -> Unit) {
     var members by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
     var message by remember { mutableStateOf("Carregando equipe...") }
     var loading by remember { mutableStateOf(true) }
+    var driverName by remember { mutableStateOf("") }
+    var driverEmail by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    var createdAccount by remember { mutableStateOf<DriverAccountCreation?>(null) }
 
     fun refresh() {
         loading = true
@@ -840,7 +844,7 @@ private fun TeamScreen(onBack: () -> Unit) {
             loading = false
             result.onSuccess { list ->
                 members = list
-                message = if (list.isEmpty()) "Nenhum perfil cadastrado além do acesso atual." else "${list.size} perfil(is) encontrado(s)."
+                message = if (list.isEmpty()) "Nenhum perfil cadastrado." else "${list.size} perfil(is) encontrado(s)."
             }.onFailure { error ->
                 message = error.localizedMessage ?: "Não foi possível carregar a equipe."
             }
@@ -854,15 +858,95 @@ private fun TeamScreen(onBack: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("NILSON ENTREGA", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 Text("Equipe", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Perfis cadastrados no Firebase", color = Muted, fontSize = 12.sp)
+                Text("Cadastro e gerenciamento de entregadores", color = Muted, fontSize = 12.sp)
             }
             Button(onClick = onBack) { Text("Voltar") }
         }
-        Spacer(Modifier.height(14.dp))
-        Button(onClick = { refresh() }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-            Text(if (loading) "Carregando..." else "Atualizar lista")
+        Spacer(Modifier.height(16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = CardSurface)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Cadastrar novo entregador", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text("O administrador cria o acesso. O entregador entra no aplicativo com o e-mail e a senha inicial.", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = driverName,
+                    onValueChange = { driverName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Nome completo") },
+                    singleLine = true,
+                    enabled = !creating
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = driverEmail,
+                    onValueChange = { driverEmail = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("E-mail do entregador") },
+                    singleLine = true,
+                    enabled = !creating
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        val name = driverName.trim()
+                        val email = driverEmail.trim()
+                        if (name.length < 3) {
+                            message = "Informe o nome completo do entregador."
+                        } else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                            message = "Informe um e-mail válido."
+                        } else {
+                            creating = true
+                            createdAccount = null
+                            message = "Criando conta segura no Firebase..."
+                            repository.createDriver(name, email) { result ->
+                                creating = false
+                                result.onSuccess { account ->
+                                    createdAccount = account
+                                    driverName = ""
+                                    driverEmail = ""
+                                    message = "Entregador cadastrado com sucesso."
+                                    refresh()
+                                }.onFailure { error ->
+                                    message = error.localizedMessage ?: "Não foi possível criar a conta."
+                                }
+                            }
+                        }
+                    },
+                    enabled = !creating,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (creating) "Cadastrando..." else "CADASTRAR ENTREGADOR") }
+
+                createdAccount?.let { account ->
+                    Spacer(Modifier.height(12.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = LightBlue)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Acesso criado", color = Navy, fontWeight = FontWeight.Bold)
+                            Text("Nome: ${account.name}", color = Navy, fontSize = 12.sp)
+                            Text("E-mail: ${account.email}", color = Navy, fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Senha inicial (mostrada somente agora):", color = Muted, fontSize = 11.sp)
+                            Text(account.temporaryPassword, color = Blue, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Passe essa senha ao entregador. Oriente-o a manter os dados de acesso em segurança.", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Equipe cadastrada", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Carregando..." else "Atualizar") }
+        }
         Text(message, color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         members.forEach { member ->
@@ -881,8 +965,6 @@ private fun TeamScreen(onBack: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Por segurança, esta tela é somente de consulta. A criação de contas e a definição de permissões serão feitas por um fluxo administrativo protegido.", color = Muted, fontSize = 11.sp)
     }
 }
 
