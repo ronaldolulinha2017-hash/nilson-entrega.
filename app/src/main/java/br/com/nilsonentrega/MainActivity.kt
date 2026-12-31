@@ -1593,6 +1593,25 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
     val openDeliveries = orders.count { it.status in openDeliveryStatuses }
     val completedDeliveries = orders.count { it.status == "concluida" }
 
+    // A tela do entregador acompanha diretamente seu próprio documento GPS.
+    // Não usa a consulta geral de usuários, que é restrita ao perfil ADM nas regras.
+    DisposableEffect(liveLocationRepository, currentDriverUid) {
+        val registration = currentDriverUid?.let { uid ->
+            liveLocationRepository.listenForDriver(uid) { result ->
+                result.onSuccess { driverLiveLocation = it }
+                    .onFailure { error ->
+                        message = error.localizedMessage ?: "Não foi possível receber sua localização."
+                    }
+            }
+        }
+        onDispose {
+            registration?.remove()
+            // Sair da conta ou fechar a área do entregador encerra o turno e
+            // grava active=false para o painel administrativo imediatamente.
+            context.stopService(Intent(context, DriverLocationService::class.java))
+        }
+    }
+
     fun deviceLocationEnabled(): Boolean {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
         return try {
