@@ -14,6 +14,8 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
@@ -26,7 +28,14 @@ class DriverLocationService : Service(), LocationListener {
     private lateinit var locationManager: LocationManager
     private var uid: String? = null
     @Volatile private var accountActive: Boolean = false
-    private var updatesRequested = false
+    private val registeredProviders = mutableSetOf<String>()
+    private val locationHandler = Handler(Looper.getMainLooper())
+    private val retryLocationRunnable = object : Runnable {
+        override fun run() {
+            if (accountActive) requestLocationUpdates()
+            locationHandler.postDelayed(this, 10_000L)
+        }
+    }
     private var userStatusRegistration: ListenerRegistration? = null
 
     override fun onCreate() {
@@ -37,6 +46,7 @@ class DriverLocationService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            locationHandler.removeCallbacks(retryLocationRunnable)
             markInactive()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -88,7 +98,10 @@ class DriverLocationService : Service(), LocationListener {
                 accountActive = enabled
                 if (enabled) {
                     requestLocationUpdates()
+                    locationHandler.removeCallbacks(retryLocationRunnable)
+                    locationHandler.postDelayed(retryLocationRunnable, 10_000L)
                 } else {
+                    locationHandler.removeCallbacks(retryLocationRunnable)
                     markInactive()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -99,7 +112,7 @@ class DriverLocationService : Service(), LocationListener {
     }
 
     private fun requestLocationUpdates() {
-        if (updatesRequested || !accountActive) return
+        if (!accountActive) return
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) {
@@ -110,22 +123,26 @@ class DriverLocationService : Service(), LocationListener {
         try {
             val gpsEnabled = fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
             val networkEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
-            if (gpsEnabled) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 0f, this)
-            }
-            if (networkEnabled) {
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 0f, this)
-            }
-            updatesRequested = gpsEnabled || networkEnabled
-
-            // Publica a última posição disponível enquanto aguarda uma nova fixação.
+            // Registra cada provedor separadamente. Se o GPS só ficar disponível
+            // depois que o entregador abrir a tela, a próxima tentativa o ativa.
             val providers = listOfNotNull(
                 if (gpsEnabled) LocationManager.GPS_PROVIDER else null,
                 if (networkEnabled) LocationManager.NETWORK_PROVIDER else null
             )
             providers.forEach { provider ->
+                if (provider !in registeredProviders) {
+                    locationManager.requestLocationUpdates(
+                        provider,
+                        if (provider == LocationManager.GPS_PROVIDER) 2000L else 5000L,
+                        0f,
+                        this
+                    )
+                    registeredProviders.add(provider)
+                }
+                // Mostra imediatamente a última posição recente enquanto aguarda
+                // uma nova leitura do GPS, inclusive no mapa do próprio entregador.
                 locationManager.getLastKnownLocation(provider)?.let { last ->
-                    if (System.currentTimeMillis() - last.time <= 60_000L) {
+                    if (System.currentTimeMillis() - last.time <= 120_000L) {
                         onLocationChanged(last)
                     }
                 }
@@ -141,9 +158,8 @@ class DriverLocationService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (!accountActive) return
-        if (!location.hasAccuracy()) return
-        val maximumAccuracy = if (location.provider == LocationManager.GPS_PROVIDER) 100f else 150f
-        if (location.accuracy > maximumAccuracy) return
+        val maximumAccuracy = if (location.provider == LocationManager.GPS_PROVIDER) 150f else 500f
+        if (location.hasAccuracy() && location.accuracy > maximumAccuracy) return
 
         val currentUid = uid ?: return
         val app = FirebaseApp.getApps(this).firstOrNull() ?: return
@@ -152,7 +168,7 @@ class DriverLocationService : Service(), LocationListener {
                 "uid" to currentUid,
                 "latitude" to location.latitude,
                 "longitude" to location.longitude,
-                "accuracy" to location.accuracy.toDouble(),
+                "accuracy" to if (location.hasAccuracy()) location.accuracy.toDouble() else 500.0,
                 "active" to true,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -161,10 +177,11 @@ class DriverLocationService : Service(), LocationListener {
 
     override fun onDestroy() {
         accountActive = false
+        locationHandler.removeCallbacks(retryLocationRunnable)
         userStatusRegistration?.remove()
         userStatusRegistration = null
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
-        updatesRequested = false
+        registeredProviders.clear()
         markInactive()
         super.onDestroy()
     }
@@ -203,8 +220,12 @@ class DriverLocationService : Service(), LocationListener {
             .setOngoing(true)
             .build()
 
-    override fun onProviderEnabled(provider: String) {}
-    override fun onProviderDisabled(provider: String) {}
+    override fun onProviderEnabled(provider: String) {
+        if (accountActive) requestLocationUpdates()
+    }
+    override fun onProviderDisabled(provider: String) {
+        registeredProviders.remove(provider)
+    }
     @Deprecated("Deprecated in Android")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
