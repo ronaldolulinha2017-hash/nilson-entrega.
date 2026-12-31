@@ -3,6 +3,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+const { getAuth } = require("firebase-admin/auth");
 
 initializeApp();
 
@@ -162,5 +163,66 @@ exports.cleanupSupportChatAfter30DeliveryDays = onSchedule(
         }, { merge: true });
       }
     }
+  }
+);
+
+
+// Cadastro protegido de entregadores: somente um administrador ativo pode criar contas.
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const crypto = require("node:crypto");
+
+exports.createDriverAccount = onCall(
+  { region: "southamerica-east1" },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Entre como administrador para cadastrar entregadores.");
+    }
+
+    const db = getFirestore();
+    const adminDoc = await db.collection("users").doc(request.auth.uid).get();
+    if (!adminDoc.exists || adminDoc.get("role") !== "admin" || adminDoc.get("active") !== true) {
+      throw new HttpsError("permission-denied", "Somente um administrador ativo pode cadastrar entregadores.");
+    }
+
+    const name = String(request.data?.name || "").trim();
+    const email = String(request.data?.email || "").trim().toLowerCase();
+    if (name.length < 3 || name.length > 100) {
+      throw new HttpsError("invalid-argument", "Informe o nome completo do entregador.");
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      throw new HttpsError("invalid-argument", "Informe um e-mail válido.");
+    }
+
+    const temporaryPassword = crypto.randomBytes(12).toString("base64url");
+    let createdUser;
+    try {
+      createdUser = await getAuth().createUser({
+        email,
+        password: temporaryPassword,
+        displayName: name,
+        disabled: false
+      });
+    } catch (error) {
+      if (error.code === "auth/email-already-exists") {
+        throw new HttpsError("already-exists", "Este e-mail já possui uma conta no Firebase.");
+      }
+      throw new HttpsError("internal", "Não foi possível criar a conta de acesso.");
+    }
+
+    try {
+      await db.collection("users").doc(createdUser.uid).set({
+        name,
+        email,
+        role: "driver",
+        active: true,
+        createdAt: new Date(),
+        createdBy: request.auth.uid
+      });
+    } catch (error) {
+      await getAuth().deleteUser(createdUser.uid).catch(() => {});
+      throw new HttpsError("internal", "A conta foi revertida porque não foi possível salvar o perfil do entregador.");
+    }
+
+    return { uid: createdUser.uid, name, email, temporaryPassword };
   }
 );
