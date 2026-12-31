@@ -25,8 +25,8 @@ import com.google.firebase.firestore.ListenerRegistration
 class DriverLocationService : Service(), LocationListener {
     private lateinit var locationManager: LocationManager
     private var uid: String? = null
-    private var fineLocationAvailable: Boolean = false
-    private var accountActive: Boolean = false
+    @Volatile private var accountActive: Boolean = false
+    private var updatesRequested = false
     private var userStatusRegistration: ListenerRegistration? = null
 
     override fun onCreate() {
@@ -51,69 +51,101 @@ class DriverLocationService : Service(), LocationListener {
         uid = user.uid
         accountActive = false
         startForeground(NOTIFICATION_ID, buildNotification())
-        // A sessão pode continuar aberta mesmo depois de o administrador desativar
-        // o cadastro. Observa o perfil no Firestore e encerra o GPS imediatamente.
-        val appForStatus = FirebaseApp.getApps(this).firstOrNull()
-        if (appForStatus != null) {
-            userStatusRegistration?.remove()
-            userStatusRegistration = FirebaseFirestore.getInstance(appForStatus)
-                .collection("users").document(user.uid)
-                .addSnapshotListener { profile, error ->
-                    if (error != null) return@addSnapshotListener
-                    val enabled = profile?.exists() == true &&
-                        profile.getBoolean("active") == true &&
-                        profile.getString("role")?.lowercase() in listOf("driver", "entregador")
-                    accountActive = enabled
-                    if (!enabled) {
-                        markInactive()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
-                    }
-                }
-        }
 
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) {
+            markInactive()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        fineLocationAvailable = fine
+        val app = FirebaseApp.getApps(this).firstOrNull()
+        if (app == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        // Primeiro confirma no Firestore que o perfil é um entregador ativo.
+        // Só depois inicia os pedidos de GPS, evitando perder a primeira leitura
+        // enquanto o estado accountActive ainda está aguardando a resposta.
+        userStatusRegistration?.remove()
+        userStatusRegistration = FirebaseFirestore.getInstance(app)
+            .collection("users").document(user.uid)
+            .addSnapshotListener { profile, error ->
+                if (error != null) {
+                    accountActive = false
+                    markInactive()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return@addSnapshotListener
+                }
+                val enabled = profile?.exists() == true &&
+                    profile.getBoolean("active") == true &&
+                    profile.getString("role")?.lowercase() in listOf("driver", "entregador")
+                accountActive = enabled
+                if (enabled) {
+                    requestLocationUpdates()
+                } else {
+                    markInactive()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+
+        return START_STICKY
+    }
+
+    private fun requestLocationUpdates() {
+        if (updatesRequested || !accountActive) return
+        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
+            markInactive()
+            stopSelf()
+            return
+        }
         try {
             val gpsEnabled = fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
             val networkEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
             if (gpsEnabled) {
-                // Mantém o GPS de alta precisão ativo.
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0.5f, this)
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 0f, this)
             }
             if (networkEnabled) {
-                // Rede também fica ativa como apoio quando o GPS demora a obter sinal (ex.: dentro de prédios).
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 5f, this)
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 0f, this)
             }
+            updatesRequested = gpsEnabled || networkEnabled
+
+            // Publica a última posição disponível enquanto aguarda uma nova fixação.
             val providers = listOfNotNull(
                 if (gpsEnabled) LocationManager.GPS_PROVIDER else null,
                 if (networkEnabled) LocationManager.NETWORK_PROVIDER else null
             )
             providers.forEach { provider ->
                 locationManager.getLastKnownLocation(provider)?.let { last ->
-                    if (System.currentTimeMillis() - last.time <= 30_000L) onLocationChanged(last)
+                    if (System.currentTimeMillis() - last.time <= 60_000L) {
+                        onLocationChanged(last)
+                    }
                 }
             }
         } catch (_: SecurityException) {
+            markInactive()
             stopSelf()
+        } catch (_: Exception) {
+            // O Android pode demorar a disponibilizar um provider; o serviço
+            // permanece pronto e tenta manter o status de compartilhamento.
         }
-        return START_STICKY
     }
 
     override fun onLocationChanged(location: Location) {
-        // Não publica posições GPS muito imprecisas; preserva a última posição útil.
-        if (location.hasAccuracy()) {
-            val maximumAccuracy = if (location.provider == LocationManager.GPS_PROVIDER) 50f else 120f
-            if (location.accuracy > maximumAccuracy) return
-        }
-        val currentUid = uid ?: return
         if (!accountActive) return
+        if (!location.hasAccuracy()) return
+        val maximumAccuracy = if (location.provider == LocationManager.GPS_PROVIDER) 100f else 150f
+        if (location.accuracy > maximumAccuracy) return
+
+        val currentUid = uid ?: return
         val app = FirebaseApp.getApps(this).firstOrNull() ?: return
         FirebaseFirestore.getInstance(app).collection("driver_locations").document(currentUid).set(
             mapOf(
@@ -128,18 +160,30 @@ class DriverLocationService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        accountActive = false
         userStatusRegistration?.remove()
         userStatusRegistration = null
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+        updatesRequested = false
         markInactive()
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Não encerra o serviço ao remover o app da tela de recentes:
+        // o compartilhamento continua enquanto o entregador estiver online.
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun markInactive() {
         val currentUid = uid ?: FirebaseAuth.getInstance().currentUser?.uid ?: return
         val app = FirebaseApp.getApps(this).firstOrNull() ?: return
         FirebaseFirestore.getInstance(app).collection("driver_locations").document(currentUid).set(
-            mapOf("uid" to currentUid, "active" to false, "updatedAt" to FieldValue.serverTimestamp()),
+            mapOf(
+                "uid" to currentUid,
+                "active" to false,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
             com.google.firebase.firestore.SetOptions.merge()
         )
     }
@@ -158,6 +202,11 @@ class DriverLocationService : Service(), LocationListener {
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
             .build()
+
+    override fun onProviderEnabled(provider: String) {}
+    override fun onProviderDisabled(provider: String) {}
+    @Deprecated("Deprecated in Android")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
     override fun onBind(intent: Intent?): IBinder? = null
 
