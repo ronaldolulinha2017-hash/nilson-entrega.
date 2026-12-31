@@ -1598,7 +1598,7 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
     DisposableEffect(liveLocationRepository, currentDriverUid) {
         val registration = currentDriverUid?.let { uid ->
             liveLocationRepository.listenForDriver(uid) { result ->
-                result.onSuccess { driverLiveLocation = it }
+                result.onSuccess { location -> if (location != null) driverLiveLocation = location }
                     .onFailure { error ->
                         message = error.localizedMessage ?: "Não foi possível receber sua localização."
                     }
@@ -1609,6 +1609,25 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             // Sair da conta ou fechar a área do entregador encerra o turno e
             // grava active=false para o painel administrativo imediatamente.
             context.stopService(Intent(context, DriverLocationService::class.java))
+        }
+    }
+
+    // Usa a última posição do próprio aparelho para centralizar o mapa
+    // imediatamente, sem depender da primeira gravação no Firestore.
+    LaunchedEffect(currentDriverUid) {
+        if (currentDriverUid != null && driverLiveLocation == null) {
+            val lastKnown = currentAddressSearchLocation(context)
+            if (lastKnown != null && System.currentTimeMillis() - lastKnown.time <= 120_000L) {
+                driverLiveLocation = LiveDriverLocation(
+                    uid = currentDriverUid,
+                    name = "Minha localização",
+                    active = false,
+                    latitude = lastKnown.latitude,
+                    longitude = lastKnown.longitude,
+                    accuracy = if (lastKnown.hasAccuracy()) lastKnown.accuracy.toDouble() else null,
+                    updatedAtMillis = lastKnown.time
+                )
+            }
         }
     }
 
@@ -1702,20 +1721,6 @@ private fun DriverHome(userName: String, darkMode: Boolean, onToggleDarkMode: ()
             }
         }
         onDispose { registration?.remove() }
-    }
-
-    DisposableEffect(liveLocationRepository, currentDriverUid) {
-        if (currentDriverUid == null) {
-            driverLiveLocation = null
-            onDispose { }
-        } else {
-            val registration = liveLocationRepository.listen { result ->
-                result.onSuccess { locations ->
-                    driverLiveLocation = locations.firstOrNull { it.uid == currentDriverUid }
-                }
-            }
-            onDispose { registration?.remove() }
-        }
     }
 
     // Conta um dia somente quando o entregador abre o app com entrega em andamento.
